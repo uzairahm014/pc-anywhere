@@ -1,5 +1,6 @@
 import { Icon, Logo } from '../components/Icon'
 import { ShareRow } from '../components/ShareRow'
+import { LiveCounter } from '../components/LiveCounter'
 
 const RELEASES = [
   {
@@ -40,7 +41,7 @@ export function DownloadPage() {
         <div style={{ fontWeight: 650, marginBottom: 12 }}>Downloads</div>
         <div className="list">
           {RELEASES.map((release) => (
-            <a className="list-row" key={release.file} href={`/downloads/${release.file}`} download>
+            <a className="list-row" key={release.file} href={`/api/download?file=${encodeURIComponent(release.file)}`} download>
               <div className="row-icon"><Icon name="download" /></div>
               <div className="grow">
                 <div className="title">{release.label}</div>
@@ -55,6 +56,8 @@ export function DownloadPage() {
           Run anyway”. Signing needs a paid certificate.
         </div>
       </div>
+
+      <LiveCounter />
 
       <div className="grid-2" style={{ marginTop: 16 }}>
         <div className="feature">

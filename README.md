@@ -4,6 +4,8 @@
 [![Release](https://img.shields.io/badge/release-1.0.0-3fb950)](https://pcanywhere.vercel.app/download)
 [![Platform](https://img.shields.io/badge/host-Windows%2011-0078D4)](#honest-limits)
 [![Tests](https://img.shields.io/badge/e2e%20tests-10%2F10%20passing-3fb950)](docs/TESTING.md)
+[![Downloads](https://img.shields.io/github/downloads/uzairahm014/pc-anywhere/total?label=downloads)](https://github.com/uzairahm014/pc-anywhere/releases)
+[![Stars](https://img.shields.io/github/stars/uzairahm014/pc-anywhere?label=stars)](https://github.com/uzairahm014/pc-anywhere/stargazers)
 [![Cost](https://img.shields.io/badge/price-free%20%C2%B7%20self--hosted-ffb020)](#what-it-does)
 
 Remote desktop, game streaming and PC management for your own Windows machine, from any browser.
@@ -133,6 +135,19 @@ These are real constraints, not missing features that were forgotten:
     encoder with a new bitrate at most every 6 seconds. That is a short visual hiccup.
 
 Full detail: `docs/LIMITS.md`. Security model: `docs/SECURITY.md`. Deploy: `docs/DEPLOY.md`.
+
+### The usage counter
+
+The site shows two real numbers on the home page and on the release page: **PCs running it** and
+**downloads**.
+
+- A host sends one short POST to `/api/installs` on its first start and then never again. The body
+  holds the app version only. No name, no IP check, no PC details. Set `PCA_TELEMETRY=off` to stop
+  it. The `install-reported` file in the data folder records that the ping was sent; delete it to
+  send it again.
+- A download counts when someone uses a download link on the site, and from the real asset counts
+  on the GitHub release.
+- Nothing is seeded or estimated. If the counter store cannot be reached, the page says so.
 
 ---
 

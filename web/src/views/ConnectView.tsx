@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon, Logo } from '../components/Icon'
 import { Sheet } from '../components/Sheet'
+import { LiveCounter } from '../components/LiveCounter'
 import { api, saveSession, type Session } from '../lib/api'
 import { quality } from '../lib/format'
 import type { HostState } from '../lib/useHost'
@@ -45,6 +46,8 @@ export function ConnectView({
               </a>
             </div>
           </div>
+
+          <LiveCounter />
 
           <div className="card plain">
             <h2>Why this is safe</h2>

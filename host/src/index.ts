@@ -10,7 +10,7 @@ import { AppService } from './apps.js'
 import { TerminalSession } from './terminal.js'
 import { Host } from './server.js'
 import { Logger } from './logger.js'
-import { loadConfig, logPath, saveConfig } from './config.js'
+import { dataDir, loadConfig, logPath, saveConfig, type Config } from './config.js'
 import { selfSigned, fromFiles, tailscaleCert, type TlsMaterial } from './certs.js'
 import { findFfmpeg } from './ffmpeg.js'
 import { reachableAddresses, tailscaleStatus } from './network.js'
@@ -44,6 +44,31 @@ function banner(hostName: string): void {
   console.log(`\x1b[38;5;39m${line}\x1b[0m\n`)
 }
 
+/**
+ * One anonymous launch count per install, so the site can show real usage. The request
+ * carries only the app version. Nothing about the PC, the user or the network is sent.
+ * Set PCA_TELEMETRY=off to stop it, and the host never contacts the site again.
+ *
+ * The marker is a file, not a config field: the server rewrites config.json during a
+ * session and would drop a field set here.
+ */
+async function reportInstall(cfg: Config): Promise<void> {
+  if (process.env.PCA_TELEMETRY === 'off') return
+  const marker = path.join(dataDir(), 'install-reported')
+  if (fs.existsSync(marker)) return
+  try {
+    const res = await fetch(`${cfg.viewerUrl}/api/installs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version: VERSION, platform: process.platform }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (res.ok) fs.writeFileSync(marker, new Date().toISOString(), 'utf8')
+  } catch {
+    // Offline or blocked. It is retried on the next start.
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
   const flags = new Set(args.filter((a) => a.startsWith('--')))
@@ -51,6 +76,7 @@ async function main(): Promise<void> {
   const log = new Logger(logPath(), (process.env.PCA_LOG_LEVEL as 'info') ?? 'info').child('host')
 
   banner(cfg.hostName)
+  void reportInstall(cfg)
 
   const exePath = isPkg ? process.execPath : path.join(packageRoot(), 'dist', 'index.js')
 

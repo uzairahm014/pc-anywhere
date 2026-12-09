@@ -80,6 +80,7 @@ before(async () => {
     env: {
       ...process.env,
       PCA_DATA_DIR: dataDir,
+      PCA_TELEMETRY: 'off',
       PCA_HTTP_PORT: String(HTTP_PORT),
       PCA_HTTPS_PORT: String(HTTPS_PORT),
       PCA_LOG_LEVEL: 'info',

@@ -175,8 +175,9 @@ Attach `web/public/og.png` or `docs/shot-desktop.png` to the first post.
 - Answer every comment in the first 3 hours. That is what keeps a post on the front page.
 - When someone reports a bug, open a GitHub issue and link it in the reply.
 - Keep the limits paragraph in every post. It stops the "this is fake" replies and it is true.
-- Watch: GitHub stars and clones, Vercel request logs for `/downloads/*`, and the number of
-  `/api/health` calls. There is no analytics script on the site, so use the Vercel dashboard.
+- Watch: `https://pcanywhere.vercel.app/api/stats` for the live install and download counts, GitHub
+  stars and clones, and the Vercel request log. The site runs no analytics script, so the counter and
+  the Vercel dashboard are the only numbers.
 
 ## 9. Copy blocks
 
