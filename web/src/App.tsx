@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Icon, Logo, type IconName } from './components/Icon'
 import { Viewer } from './components/Viewer'
+import { AccessOff, isAccessOff } from './components/AccessOff'
 import { useHost } from './lib/useHost'
 import type { RemoteOptions } from './lib/remote'
 import { ConnectView } from './views/ConnectView'
@@ -71,6 +72,9 @@ function MainApp() {
 
   const content = useMemo(() => {
     if (!host.session) return <ConnectView host={host} onOpen={openViewer} onTab={setTab} />
+    // The host refuses every request while remote access is off, so each tab shows the same way back on
+    // instead of a generic error or a stale status pill.
+    if (isAccessOff(host) && tab !== 'connect' && tab !== 'settings') return <AccessOff host={host} />
     switch (tab) {
       case 'connect':
         return <ConnectView host={host} onOpen={openViewer} onTab={setTab} />
@@ -102,15 +106,15 @@ function MainApp() {
           </h1>
           <div className="sub">
             {host.session
-              ? host.info?.access?.enabled === false
-                ? 'Remote access is off · switch it on in Connect'
+              ? isAccessOff(host)
+                ? 'Remote access is off · switch it on below'
                 : host.error
                   ? `Offline · ${host.error}`
                   : `${host.online ? 'Online' : 'Connecting'}${host.latency ? ` · ${host.latency} ms` : ''} · ${host.system?.gpu?.name ?? 'PC ANYWHERE'}`
               : 'Not paired with a PC yet'}
           </div>
         </div>
-        <span className={`dot ${host.online ? 'ok live' : host.session ? 'warn' : 'bad'}`} />
+        <span className={`dot ${isAccessOff(host) ? 'warn' : host.online ? 'ok live' : host.session ? 'warn' : 'bad'}`} />
       </header>
 
       <main className={`content ${tab === 'gaming' ? '' : ''}`}>{content}</main>

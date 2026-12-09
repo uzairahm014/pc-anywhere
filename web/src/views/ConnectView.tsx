@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon, Logo } from '../components/Icon'
+import { AccessOff, isAccessOff } from '../components/AccessOff'
 import { Sheet } from '../components/Sheet'
 import { LiveCounter } from '../components/LiveCounter'
 import { api, saveSession, type Session } from '../lib/api'
@@ -17,7 +18,6 @@ export function ConnectView({
   onTab: (tab: TabId) => void
 }) {
   const [pairOpen, setPairOpen] = useState(false)
-  const [turnOnBusy, setTurnOnBusy] = useState(false)
 
   if (!host.session) {
     return (
@@ -65,19 +65,7 @@ export function ConnectView({
   }
 
   // The host is up but refuses this phone: say so, and offer the one action that fixes it.
-  const accessOff = host.info?.access?.enabled === false
-  const turnOn = async () => {
-    if (!host.session) return
-    setTurnOnBusy(true)
-    try {
-      await api(host.session, '/api/access', { method: 'POST', body: JSON.stringify({ enabled: true }) })
-      await host.refresh()
-    } catch {
-      /* the banner stays and says it again on the next refresh */
-    } finally {
-      setTurnOnBusy(false)
-    }
-  }
+  const accessOff = isAccessOff(host)
 
   const system = host.system
   const stream = host.info?.stream
@@ -96,20 +84,7 @@ export function ConnectView({
 
   return (
     <div className="fade-up">
-      {accessOff && (
-        <div className="card" style={{ borderColor: 'rgba(255, 176, 32, 0.55)' }}>
-          <div className="status-line">
-            <span className="dot warn" /> Remote access is switched off
-          </div>
-          <p className="muted" style={{ fontSize: 13.5, margin: '10px 0 12px', lineHeight: 1.65 }}>
-            The PC is awake and the host is running. It refuses every request from this phone until remote
-            access is switched back on. Nothing is broken: this is the on/off switch in Settings.
-          </p>
-          <button className="btn primary block" onClick={() => void turnOn()} disabled={turnOnBusy}>
-            <Icon name="power" /> {turnOnBusy ? 'Switching on…' : 'Switch remote access on'}
-          </button>
-        </div>
-      )}
+      {accessOff && <AccessOff host={host} />}
 
       <div className="card hero">
         <div className="card-head">
