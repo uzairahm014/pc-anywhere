@@ -3,6 +3,8 @@
  * come from environment variables and are never committed. Without them this
  * returns STUN only, and the client says so instead of pretending a relay exists.
  */
+declare const process: { env: Record<string, string | undefined> }
+
 export default function handler(req: { method?: string }, res: any): void {
   res.setHeader('cache-control', 'no-store')
   res.setHeader('access-control-allow-origin', '*')

@@ -11,6 +11,8 @@ No app store, no subscription, no third-party relay for the media path.
 - **Web**: the same PWA deployed to Vercel with three small serverless endpoints (health, ICE
   configuration, release metadata). The hosted site never sees your desktop traffic.
 
+**Live site: <https://pcanywhere.vercel.app>** · **Source: <https://github.com/uzairahm014/pc-anywhere>**
+
 Everything below was built and run on a real Windows 11 machine with an RTX 5070 Ti. What passed
 testing, and what did not, is stated in `docs/TESTING.md`.
 

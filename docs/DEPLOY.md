@@ -17,6 +17,23 @@ If you use the dashboard instead: root directory `pcanywhere/web`, framework **V
 command `npm run build`, output directory `dist`. `web/vercel.json` already contains the rewrites
 for `/pair`, `/download` and `/setup`, plus cache headers for `sw.js` and `/api`.
 
+### Live deployment
+
+| Item | Value |
+| --- | --- |
+| Vercel project | `pcanywhere` (team `coder2014uzair-3194`) |
+| Production URL | <https://pcanywhere.vercel.app> |
+| Source | <https://github.com/uzairahm014/pc-anywhere> |
+| Root directory | `web` |
+
+The Vercel project is not connected to the GitHub repository, so Vercel does not build on push.
+Deploy by hand from `pcanywhere/web` with `npx vercel deploy --prod`. The repository root is
+`pcanywhere/`, so a Git connection would need the root directory set to `web` in the dashboard
+first.
+
+The host defaults to this URL (`DEFAULT_VIEWER` in `host/src/config.ts`), so the pairing QR code
+already points at the live site. Change it with `PCA_VIEWER_URL` if you deploy somewhere else.
+
 ### Environment variables
 
 | Name | Purpose | Required |
