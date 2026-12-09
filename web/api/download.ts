@@ -23,7 +23,8 @@ export default async function handler(req: { method?: string; url?: string; head
   const mode = String(headers['sec-fetch-mode'] ?? '').toLowerCase()
   // Browsers send sec-fetch-mode: navigate for a real click. Link previews and prefetches
   // report another mode or a purpose header, and must not add a count.
-  const isRealClick = !purpose.includes('prefetch') && (mode === '' || mode === 'navigate')
+  // Safari on iOS reports no-cors for a download navigation, Chrome reports navigate.
+  const isRealClick = !purpose.includes('prefetch') && (mode === '' || mode === 'navigate' || mode === 'no-cors')
 
   if (isRealClick) {
     // One visitor adds one count per day: only the first hit on today's key counts.
