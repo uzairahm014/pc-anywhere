@@ -14,6 +14,9 @@ feature that was skipped quietly.
 ## Installation and mobile OS rules
 
 - **iOS cannot install a web app programmatically.** Add to Home Screen is a user action in Safari.
+- **There is no `.ipa` file.** An iPhone app build needs Xcode on a Mac and an Apple signing
+  certificate, and this project has neither. The iPhone app is this website added to the Home
+  Screen (`manifest.webmanifest` plus `apple-mobile-web-app-*` tags), which is what the app does.
 - **The PC cannot install software on the iPhone.** Tailscale, and any other iOS app, must come from
   the App Store after you tap Install.
 - **A USB cable cannot pair the iPhone to the PC.** Safari has no access to the USB interface. USB
