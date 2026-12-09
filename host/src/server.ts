@@ -20,6 +20,7 @@ import type { Log } from './logger.js'
 import { panelHtml } from './panel.js'
 import { qrDataUrl, pairLink } from './qr.js'
 import { snapshot } from './system.js'
+import { captureScreen } from './screen.js'
 import { clamp, id, now } from './util.js'
 import { enableTailscaleServe, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
 
@@ -422,6 +423,28 @@ export class Host {
     if (url.pathname === '/api/system' && method === 'GET') {
       json(res, 200, await snapshot(this.helper))
       return
+    }
+    if (url.pathname === '/api/screen' && method === 'GET') {
+      const monitors = await this.helper.monitors()
+      const index = clamp(Number(url.searchParams.get('monitor') ?? 0), 0, Math.max(0, monitors.length - 1))
+      json(res, 200, await captureScreen(this.ffmpeg, monitors[index]))
+      return
+    }
+    if (url.pathname === '/api/clipboard') {
+      if (method === 'GET') {
+        const result = await this.helper.call('clipboard.get')
+        json(res, 200, { text: String(result.text ?? '') })
+        return
+      }
+      if (method === 'POST') {
+        const p = body as { text?: string }
+        const text = String(p.text ?? '')
+        if (text.length > 200_000) throw new Error('text is too long for the clipboard')
+        await this.helper.call('clipboard.set', { text })
+        this.auth.audit({ event: 'clipboard.set', deviceId: authed.id, deviceName: authed.name, detail: `${text.length} characters` })
+        json(res, 200, { ok: true, length: text.length })
+        return
+      }
     }
     if (url.pathname === '/api/net' && method === 'GET') {
       json(res, 200, {

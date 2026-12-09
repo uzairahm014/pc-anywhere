@@ -140,6 +140,8 @@ export function ConnectView({
         </div>
       </div>
 
+      {!accessOff && <QuickTools session={host.session} monitor={host.system?.monitors[0]?.index ?? 0} />}
+
       <div className="card">
         <h2>Machine</h2>
         <div className="list">
@@ -147,6 +149,11 @@ export function ConnectView({
           <InfoRow icon="gpu" title={system?.gpu?.name ?? 'No NVIDIA GPU detected'} meta={system?.gpu ? `Driver ${system.gpu.driver}${system.gpu.utilization != null ? ` · ${system.gpu.utilization}% load` : ''}` : 'Hardware encoding unavailable'} />
           <InfoRow icon="monitor" title={`${system?.monitors.length ?? 0} display${(system?.monitors.length ?? 0) === 1 ? '' : 's'}`} meta={system?.monitors.map((m) => `${m.width}×${m.height}`).join(' · ') || '—'} />
           <InfoRow icon="volume" title={`${((system?.host.memory.usedMb ?? 0) / 1024).toFixed(1)} GB in use`} meta={`of ${((system?.host.memory.totalMb ?? 0) / 1024).toFixed(0)} GB · ${system?.host.memory.percent ?? 0}%`} />
+          <InfoRow
+            icon="folder"
+            title="Disk space free"
+            meta={(system?.host.disks ?? []).map((d) => `${d.drive.replace('\\', '')} ${Math.round(d.freeGb)} GB of ${Math.round(d.totalGb)} GB`).join(' · ') || '—'}
+          />
         </div>
       </div>
 
@@ -189,7 +196,116 @@ export function ConnectView({
   )
 }
 
-function InfoRow({ icon, title, meta }: { icon: 'cpu' | 'gpu' | 'monitor' | 'volume'; title: string; meta: string }) {
+type ScreenShot = { image: string; width: number; height: number; bytes: number; at: number }
+
+/** Two things the phone cannot get on its own: a look at the PC screen, and the PC clipboard. */
+function QuickTools({ session, monitor }: { session: Session; monitor: number }) {
+  const [shot, setShot] = useState<ScreenShot | null>(null)
+  const [shotBusy, setShotBusy] = useState(false)
+  const [shotError, setShotError] = useState<string | null>(null)
+  const [text, setText] = useState('')
+  const [clipNote, setClipNote] = useState<string | null>(null)
+  const [clipBusy, setClipBusy] = useState<'get' | 'set' | null>(null)
+
+  const takeShot = async () => {
+    setShotBusy(true)
+    setShotError(null)
+    try {
+      setShot(await api<ScreenShot>(session, `/api/screen?monitor=${monitor}`))
+    } catch (err) {
+      setShotError((err as Error).message)
+    } finally {
+      setShotBusy(false)
+    }
+  }
+
+  const readClipboard = async () => {
+    setClipBusy('get')
+    try {
+      const result = await api<{ text: string }>(session, '/api/clipboard')
+      setText(result.text)
+      setClipNote(result.text ? 'Copied from the PC' : 'The PC clipboard is empty')
+    } catch (err) {
+      setClipNote((err as Error).message)
+    } finally {
+      setClipBusy(null)
+    }
+  }
+
+  const sendClipboard = async () => {
+    setClipBusy('set')
+    try {
+      await api(session, '/api/clipboard', { method: 'POST', body: JSON.stringify({ text }) })
+      setClipNote('Sent to the PC clipboard · press Ctrl+V on the PC')
+    } catch (err) {
+      setClipNote((err as Error).message)
+    } finally {
+      setClipBusy(null)
+    }
+  }
+
+  return (
+    <>
+      <div className="card">
+        <div className="card-head">
+          <h2>PC screen</h2>
+          <button className="btn sm" onClick={() => void takeShot()} disabled={shotBusy}>
+            <Icon name="monitor" /> {shotBusy ? 'Taking…' : shot ? 'Again' : 'Take a picture'}
+          </button>
+        </div>
+        {shot ? (
+          <>
+            <img
+              src={shot.image}
+              alt="The PC screen right now"
+              style={{ width: '100%', borderRadius: 12, border: '1px solid var(--line)', display: 'block' }}
+            />
+            <div className="tiny muted" style={{ marginTop: 8 }}>
+              {shot.width} × {shot.height} · {Math.round(shot.bytes / 1024)} KB · {new Date(shot.at).toLocaleTimeString()}
+            </div>
+            <a className="btn sm block" style={{ marginTop: 10 }} href={shot.image} download="pc-screen.jpg">
+              <Icon name="download" /> Save picture
+            </a>
+          </>
+        ) : (
+          <div className="muted tiny" style={{ lineHeight: 1.7 }}>
+            See what the PC shows without starting a stream. On iPhone the saved picture opens full screen;
+            use Share to keep it. A locked PC gives a black picture, because Windows hides the desktop.
+          </div>
+        )}
+        {shotError && <div className="notice warn-notice" style={{ marginTop: 10 }}>{shotError}</div>}
+      </div>
+
+      <div className="card">
+        <h2>Clipboard</h2>
+        <div className="field">
+          <textarea
+            className="input"
+            rows={3}
+            placeholder="Type or paste text to send to the PC"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            style={{ resize: 'vertical', minHeight: 74 }}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+        </div>
+        <div className="btn-row">
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void sendClipboard()} disabled={clipBusy !== null}>
+            <Icon name="arrow-right" /> Send to PC
+          </button>
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void readClipboard()} disabled={clipBusy !== null}>
+            <Icon name="arrow-left" /> Copy from PC
+          </button>
+        </div>
+        {clipNote && <div className="tiny muted" style={{ marginTop: 8 }}>{clipNote}</div>}
+      </div>
+    </>
+  )
+}
+
+function InfoRow({ icon, title, meta }: { icon: 'cpu' | 'gpu' | 'monitor' | 'volume' | 'folder'; title: string; meta: string }) {
   return (
     <div className="list-row">
       <div className="row-icon">

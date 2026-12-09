@@ -60,7 +60,7 @@ Built artifacts on this machine:
 | --- | --- |
 | `host/release/PC-Anywhere-1.0.0-Setup.exe` | 26.9 MB |
 | `host/release/PC-Anywhere-1.0.0-windows-x64.zip` | 31.6 MB |
-| `host/release/PC-Anywhere-1.0.0-release.zip` | 89.8 MB (binaries, installer, docs, checksums) |
+| `host/release/PC-Anywhere-1.0.0-release.zip` | 89.9 MB (binaries, installer, docs, checksums) |
 
 ---
 
@@ -73,7 +73,8 @@ Built artifacts on this machine:
 | Fallback transport | WebSocket with H.264 Annex-B into WebCodecs | Real, used when WebRTC is blocked |
 | Audio | WASAPI loopback, Opus 160 kbps stereo | Real, verified with `volumedetect` |
 | Mouse / keyboard | `SendInput` through a C# helper | Real, verified |
-| Clipboard | Win32 clipboard read/write | Real |
+| Clipboard | Win32 clipboard read/write, both directions from the phone | Real |
+| Screen picture | One JPEG of a display from `gdigrab`, 1600 px wide, about 130 KB | Real, no stream needed |
 | Multiple displays | Monitors enumerated, one selected per stream | Real |
 | File manager | Browse, upload, download, rename, copy, move, delete, ZIP extract | Real |
 | Applications | Registry + Start menu listing, launch, close, winget install/uninstall | Real |

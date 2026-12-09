@@ -59,6 +59,16 @@ Control messages are JSON objects with `t`:
 {t:'stats', rtt, dropped}  feeds adaptive bitrate
 ```
 
+## Screen and clipboard
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/screen?monitor=0` | one JPEG of that display as a data URL: `{ image, width, height, bytes, at }` |
+| GET | `/api/clipboard` | `{ text }` from the PC clipboard |
+| POST | `/api/clipboard` | body `{ text }` → sets the PC clipboard, max 200,000 characters |
+
+A locked PC captures a black picture: Windows hides the desktop and no app may bypass that.
+
 ## Files
 
 | Method | Path | Purpose |
