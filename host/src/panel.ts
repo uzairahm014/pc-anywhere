@@ -1,0 +1,138 @@
+/** Server-rendered PC panel. It only works from the PC itself (loopback). */
+export function panelHtml(hostName: string, version: string): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>PC ANYWHERE · ${escapeHtml(hostName)}</title>
+<style>
+:root{color-scheme:dark;--bg:#07090c;--card:#11151b;--line:#1e252e;--txt:#e8eef7;--dim:#8b98a9;--acc:#4da3ff;--ok:#3ddc97}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:
+radial-gradient(900px 500px at 12% -10%,#12314f 0%,transparent 60%),
+radial-gradient(900px 600px at 100% 0%,#1a1030 0%,transparent 55%),var(--bg);color:var(--txt);min-height:100vh;padding:28px}
+.wrap{max-width:1080px;margin:0 auto}
+header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(145deg,#4da3ff,#7b5cff 55%,#ff5c8a);
+display:grid;place-items:center;font-weight:800;letter-spacing:-1px;color:#04070c;font-size:17px}
+h1{font-size:20px;margin:0;letter-spacing:-.3px}
+.sub{color:var(--dim);font-size:13px}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px}
+.card{background:linear-gradient(180deg,#141a22,#0f141a);border:1px solid var(--line);border-radius:18px;padding:20px}
+.qr{display:grid;place-items:center;gap:14px}
+.qr img{width:260px;height:260px;border-radius:16px;background:#fff;padding:8px}
+.code{font:600 26px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:3px}
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:5px 11px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px var(--ok)}
+.dot.off{background:#ff6b6b;box-shadow:0 0 12px #ff6b6b}
+button{font:inherit;border-radius:11px;border:1px solid var(--line);background:#1a222c;color:var(--txt);padding:10px 14px;cursor:pointer}
+button.primary{background:linear-gradient(180deg,#4da3ff,#2f7fe0);border-color:#2f7fe0;color:#04121f;font-weight:600}
+button:hover{filter:brightness(1.08)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;font-size:14px}
+.kv div:nth-child(odd){color:var(--dim)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;word-break:break-all}
+ul{margin:0;padding-left:18px;color:var(--dim);font-size:13.5px;line-height:1.65}
+.tag{font-size:11px;color:#9fd0ff;background:#12283f;border:1px solid #1d3d5c;border-radius:6px;padding:2px 7px}
+h2{font-size:15px;margin:0 0 14px;letter-spacing:-.2px}
+footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+</style></head>
+<body><div class="wrap">
+<header>
+  <div class="logo">PCA</div>
+  <div style="flex:1">
+    <h1>PC ANYWHERE <span class="tag">HOST</span></h1>
+    <div class="sub">${escapeHtml(hostName)} · v${escapeHtml(version)}</div>
+  </div>
+  <div class="pill" id="state"><span class="dot" id="dot"></span><span id="stateText">checking</span></div>
+</header>
+
+<div class="grid">
+  <div class="card">
+    <h2>Pair your iPhone</h2>
+    <div class="qr">
+      <img id="qr" alt="Pairing QR code"/>
+      <div class="code" id="code">------</div>
+      <div class="sub" id="expiry">Create a code to begin</div>
+    </div>
+    <div class="row">
+      <button class="primary" id="newPair">New pairing code</button>
+      <button id="copy">Copy link</button>
+      <button id="openViewer">Open viewer</button>
+    </div>
+    <p class="sub" style="margin-top:14px;line-height:1.6">
+      Scan the code with the iPhone Camera app. It opens PC ANYWHERE in Safari.
+      Then use Share → Add to Home Screen once.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>This PC</h2>
+    <div class="kv" id="facts"></div>
+    <div class="row">
+      <button id="restartStream">Restart stream</button>
+      <button id="tailscale">Tailscale status</button>
+      <button id="refresh">Refresh</button>
+    </div>
+    <h2 style="margin-top:20px">Connection paths</h2>
+    <div class="mono" id="urls"></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:18px">
+  <h2>How to connect from anywhere</h2>
+  <ul>
+    <li>The PC must stay on and awake. Sleep stops all remote access.</li>
+    <li>Tailscale is the free path off your home network. Install the Tailscale app on the iPhone once and sign in with the same account.</li>
+    <li>If Tailscale HTTPS is enabled for your tailnet, the PC gets a trusted certificate and no browser warning appears.</li>
+    <li>Pairing codes are one-time and expire after 10 minutes.</li>
+  </ul>
+</div>
+<footer>PC ANYWHERE host · all traffic is encrypted · pairing codes are single use</footer>
+</div>
+<script>
+const $=(id)=>document.getElementById(id);
+const fmt=(n)=>n>=1024*1024*1024?(n/1073741824).toFixed(1)+' GB':n>=1024*1024?(n/1048576).toFixed(0)+' MB':n+' B';
+let currentLink='';
+async function api(path,opts){const r=await fetch(path,{cache:'no-store',...opts});if(!r.ok)throw new Error(await r.text());return r.headers.get('content-type')?.includes('json')?r.json():r.text()}
+async function refresh(){
+  try{
+    const info=await api('/api/info');
+    $('dot').className='dot '+(info.online?'':'off');
+    $('stateText').textContent=info.online?'online':'offline';
+    const sys=await api('/api/system');
+    const g=sys.gpu;
+    const facts=[
+      ['Host',sys.host.name],['CPU',sys.host.cpu.model+' · '+sys.host.cpu.usagePercent+'%'],
+      ['GPU',g?g.name+' · driver '+g.driver:'none detected'],
+      ['RAM',fmt(sys.host.memory.usedMb*1048576)+' / '+fmt(sys.host.memory.totalMb*1048576)],
+      ['Encoder',sys.encoders.join(', ')||'software'],['Monitors',String(sys.monitors.length)],
+      ['Stream',info.streamRunning?(info.stream.codec+' '+info.stream.width+'x'+info.stream.height+' @ '+info.stream.fps+'fps'):'idle'],
+      ['Devices',String(info.devices)]
+    ];
+    $('facts').innerHTML=facts.map(([k,v])=>'<div>'+k+'</div><div>'+(v??'')+'</div>').join('');
+    $('urls').innerHTML=(info.urls||[]).map(u=>'<div>'+u+'</div>').join('')||'<div>no addresses</div>';
+    if(info.pairing&&info.pairing.active){
+      const q=await api('/api/pair/qr');
+      $('qr').src=q.dataUrl; $('code').textContent=q.code;
+      $('expiry').textContent='Expires '+new Date(q.expiresAt).toLocaleTimeString();
+      currentLink=q.link;
+    } else {
+      $('qr').removeAttribute('src'); $('code').textContent='------';
+      $('expiry').textContent='Create a code to begin'; currentLink='';
+    }
+  }catch(e){$('stateText').textContent='host error'; $('dot').className='dot off'}
+}
+$('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
+$('refresh').onclick=refresh;
+$('copy').onclick=async()=>{if(currentLink){await navigator.clipboard.writeText(currentLink);$('copy').textContent='Copied'}};
+$('openViewer').onclick=async()=>{const i=await api('/api/info');window.open(i.viewerUrl,'_blank')};
+$('restartStream').onclick=async()=>{await api('/api/stream/restart',{method:'POST'});refresh()};
+$('tailscale').onclick=async()=>{const t=await api('/api/net');alert('Tailscale: '+(t.tailscale.running?'running · '+(t.tailscale.dnsName||'no DNS name'):'not running'))};
+refresh(); setInterval(refresh,5000);
+</script></body></html>`
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
+}

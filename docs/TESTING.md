@@ -1,0 +1,76 @@
+# Testing
+
+## Automated end-to-end tests (host)
+
+`cd host && npm test` starts a real host process on this machine with a temporary data folder and
+runs `test/e2e.test.mjs`. It needs ffmpeg with NVENC, the compiled helper, and a Windows desktop.
+
+Last run on this machine (Windows 11 26300, Ryzen 9 9950X3D, RTX 5070 Ti, driver 621.47):
+
+| Test | What it proves | Result |
+| --- | --- | --- |
+| health and info are public and honest | `/health` and `/api/info` answer, URLs are listed | PASS |
+| HTTPS serves the same API with a certificate | TLS server works with the generated certificate | PASS |
+| pairing rejects a wrong code and accepts the right one once | one-time code, single use, wrong code rejected | PASS |
+| authenticated endpoints require the device token | bad token → 401, good token → 200, real CPU and monitor data | PASS |
+| file manager creates, lists, renames and deletes for real | real filesystem changes, delete needs confirmation | PASS |
+| terminal runs a real PowerShell command | real PowerShell output, exit code 0 | PASS |
+| installed application list comes from the real registry | hundreds of installed apps listed | PASS |
+| console targets report real availability instead of fake buttons | detected launchers, honest flags | PASS |
+| NVENC pipeline produces RTP packets and parameter sets | `h264_nvenc` running, SPS/PPS captured, packets flowing | PASS |
+| WebRTC answer connects and delivers media to a browser-like peer | full offer/answer, DTLS connected, media received | PASS |
+
+Ten of ten passed. The WebRTC test asserts more than 10 media packets arrive over an established
+peer connection; the run reported thousands.
+
+## Manual checks performed
+
+| Check | How | Result |
+| --- | --- | --- |
+| Browser playback | Chromium loaded the PWA, paired against the live host, opened the viewer | 932 video frames decoded, 3840×2160, `readyState 4` |
+| Icon rendering | Rendered PNG icons inspected | Correct, no misplaced shapes |
+| GPU encode load | `ffmpeg -f lavfi -i ddagrab…` with `-c:v h264_nvenc` | 59 fps sustained |
+| Audio capture | WASAPI helper output measured with `volumedetect` | mean −25.9 dB, max −9.8 dB on real sound |
+| Input helper | `monitors`, `clipboard.get`, `screenLocked`, `session` ops | Correct real values |
+| App list | `/api/apps` against the registry | Real installed software returned |
+| Packaged host starts | `release/PCAnywhere.exe --headless` on test ports, fresh data folder | `/health` ok, panel 200, helper started |
+| Installer payload | `install.ps1 -InstallDir <temp> -SkipSystem -SkipSetup -NoLaunch -Quiet` | Both binaries copied, shortcuts created, installed `PCAnywhere.exe` served `/health` |
+| Uninstaller | `uninstall.ps1 -InstallDir <temp>` | Install folder and its shortcuts removed, another product's shortcuts untouched |
+| ZIP extraction | `extractZip` on a `Compress-Archive` archive with a nested folder | 2 entries listed, both files byte-correct after extraction |
+| Release downloads | `GET /downloads/PC-Anywhere-1.0.0-Setup.exe` from the built site | 200, 28,184,576 bytes, checksum matches `SHA256SUMS.txt` |
+| PWA build | `npm run build` | Typecheck clean, 222 KB JS (69 KB gzip), downloads copied |
+| Host build | `npm run build` | Typecheck clean |
+| Single-file host | `@yao-pkg/pkg` → `PCAnywhere.exe` | 69 MB executable produced |
+
+## Not tested here
+
+These need hardware or accounts that are not on this machine. They are stated as untested rather
+than claimed:
+
+- **iPhone and Safari.** No iPhone was attached. The client targets iOS 16.4+ WebRTC and WebCodecs
+  behaviour, and the layout is built for a 430×932 CSS viewport, but the run-time behaviour on the
+  device itself is unknown.
+- **Tailscale from a phone on mobile data.** Tailscale was running on the PC. A second tailnet
+  device and cellular path were not available.
+- **`tailscale serve` HTTPS.** Requires HTTPS certificates enabled in a tailnet admin console.
+- **Pairing by scanning the QR code with the iOS Camera app.**
+- **Bluetooth controller through the Gamepad API.**
+- **PS Remote Play and Xbox app streaming.** The launchers are detected; a console was not present.
+- **Code signing.** The binaries are unsigned.
+
+## Reproduce
+
+```bash
+cd pcanywhere/host
+npm run build
+node --test test/e2e.test.mjs
+```
+
+For a quick manual smoke test:
+
+```bash
+node dist/index.js            # note the pairing code
+curl -k https://127.0.0.1:8789/api/info
+```
+
+Then open <http://127.0.0.1:8788/> and scan the code.

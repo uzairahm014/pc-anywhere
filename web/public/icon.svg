@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PC ANYWHERE">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5cb0ff"/>
+      <stop offset="0.55" stop-color="#7b5cff"/>
+      <stop offset="1" stop-color="#ff5c8a"/>
+    </linearGradient>
+    <linearGradient id="scr" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#08131f" stop-opacity="0.96"/>
+      <stop offset="1" stop-color="#08131f" stop-opacity="0.82"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="96" y="140" width="320" height="204" rx="42" fill="url(#scr)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="3"/>
+  <path d="M152 212h150" stroke="#c9ecff" stroke-width="26" stroke-linecap="round"/>
+  <path d="M152 268h92" stroke="#8fd4ff" stroke-width="26" stroke-linecap="round" opacity="0.82"/>
+  <circle cx="330" cy="240" r="42" fill="none" stroke="#e8f6ff" stroke-width="22" filter="url(#glow)"/>
+  <path d="M212 404h88" stroke="#0a1622" stroke-width="26" stroke-linecap="round" opacity="0.55"/>
+  <path d="M212 404h88" stroke="#ffffff" stroke-width="18" stroke-linecap="round" opacity="0.9"/>
+</svg>

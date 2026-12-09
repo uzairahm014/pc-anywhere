@@ -1,0 +1,906 @@
+import http from 'node:http'
+import https from 'node:https'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { pipeline } from 'node:stream/promises'
+import { WebSocketServer, WebSocket } from 'ws'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Auth } from './auth.js'
+import { Helper } from './helper.js'
+import { StreamPipeline, type Codec, type StreamOptions } from './stream.js'
+import { WebRtcPeer } from './webrtc.js'
+import { FileService } from './files.js'
+import { AppService } from './apps.js'
+import { TerminalSession } from './terminal.js'
+import { consoleTargets, launchConsole, missingInstallHint } from './consoles.js'
+import type { Config, Device } from './config.js'
+import { saveConfig } from './config.js'
+import type { Log } from './logger.js'
+import { panelHtml } from './panel.js'
+import { qrDataUrl, pairLink } from './qr.js'
+import { snapshot } from './system.js'
+import { clamp, id, now } from './util.js'
+import { enableTailscaleServe, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
+
+export type HostOptions = {
+  cfg: Config
+  auth: Auth
+  helper: Helper
+  stream: StreamPipeline
+  files: FileService
+  apps: AppService
+  terminal: TerminalSession
+  log: Log
+  version: string
+  tls: { key: string; cert: string } | null
+  ffmpeg: string
+}
+
+type Ctx = {
+  req: IncomingMessage
+  res: ServerResponse
+  url: URL
+  params: Record<string, string>
+  device: Device | null
+  body: unknown
+  isLocal: boolean
+}
+
+const MAX_JSON = 2 * 1024 * 1024
+
+function json(res: ServerResponse, status: number, data: unknown): void {
+  const text = JSON.stringify(data)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(text),
+  })
+  res.end(text)
+}
+
+function text(res: ServerResponse, status: number, body: string, type = 'text/plain; charset=utf-8'): void {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' })
+  res.end(body)
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length
+    if (size > MAX_JSON) throw new Error('body too large')
+    chunks.push(chunk as Buffer)
+  }
+  if (size === 0) return {}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+function isLoopback(req: IncomingMessage): boolean {
+  const addr = req.socket.remoteAddress ?? ''
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1'
+}
+
+const VK: Record<string, number> = {
+  Win: 0x5b, Meta: 0x5b, Ctrl: 0x11, Control: 0x11, Alt: 0x12, Shift: 0x10,
+  Enter: 0x0d, Return: 0x0d, Escape: 0x1b, Esc: 0x1b, Tab: 0x09, Space: 0x20, Backspace: 0x08,
+  Delete: 0x2e, Insert: 0x2d, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
+  ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28,
+  F1: 0x70, F2: 0x71, F3: 0x72, F4: 0x73, F5: 0x74, F6: 0x75, F7: 0x76, F8: 0x77, F9: 0x78, F10: 0x79, F11: 0x7a, F12: 0x7b,
+  PrintScreen: 0x2c, CapsLock: 0x14, NumLock: 0x90, ScrollLock: 0x91,
+}
+
+export class Host {
+  readonly cfg: Config
+  readonly auth: Auth
+  readonly helper: Helper
+  readonly stream: StreamPipeline
+  readonly files: FileService
+  readonly apps: AppService
+  readonly terminal: TerminalSession
+  private readonly log: Log
+  private readonly version: string
+  private readonly tls: { key: string; cert: string } | null
+  private readonly ffmpeg: string
+
+  private httpServer: http.Server | null = null
+  private httpsServer: https.Server | null = null
+  private wss: WebSocketServer | null = null
+  private controlClients = new Set<WebSocket>()
+  private fallbackClients = new Set<WebSocket>()
+  private peers = new Set<WebRtcPeer>()
+  private tailscale: TailscaleState = { installed: false, running: false, dnsName: null, ips: [], hostName: null, online: false }
+  private tailscaleAt = 0
+  private serveEnabled = false
+  private lastBitrateChange = 0
+  private rttSamples: number[] = []
+  private dropSamples: number[] = []
+  startedAt = now()
+  private stopCallback: (() => Promise<void>) | null = null
+
+  constructor(opts: HostOptions) {
+    this.cfg = opts.cfg
+    this.auth = opts.auth
+    this.helper = opts.helper
+    this.stream = opts.stream
+    this.files = opts.files
+    this.apps = opts.apps
+    this.terminal = opts.terminal
+    this.log = opts.log
+    this.version = opts.version
+    this.tls = opts.tls
+    this.ffmpeg = opts.ffmpeg
+
+    this.stream.onVideoPacket = (packet) => {
+      const payload = this.rewrite(packet, 'video')
+      if (!payload) return
+      for (const peer of this.peers) void peer.pushVideo(payload)
+    }
+    this.stream.onAudioPacket = (packet) => {
+      const payload = this.rewrite(packet, 'audio')
+      if (!payload) return
+      for (const peer of this.peers) void peer.pushAudio(payload)
+    }
+    this.stream.onAccessUnit = (au) => {
+      for (const client of this.fallbackClients) {
+        if (client.readyState === WebSocket.OPEN) client.send(au)
+      }
+    }
+  }
+
+  private rewrite(packet: { payloadType: number; sequenceNumber: number; timestamp: number; ssrc: number; marker: boolean; payload: Buffer }, kind: 'video' | 'audio'): Buffer | null {
+    const peer = this.peers.values().next().value as WebRtcPeer | undefined
+    if (!peer) return null
+    const ssrc = kind === 'video' ? peer.videoSsrc : 0
+    // Build the RTP header ourselves so ssrc and payload type match the negotiated answer.
+    const pt = kind === 'video' ? peer.videoPayloadType : (peer.audioPayloadType ?? 111)
+    const header = Buffer.alloc(12)
+    header[0] = 0x80
+    header[1] = (packet.marker ? 0x80 : 0) | (pt & 0x7f)
+    header.writeUInt16BE(packet.sequenceNumber & 0xffff, 2)
+    header.writeUInt32BE(packet.timestamp >>> 0, 4)
+    header.writeUInt32BE((ssrc ?? packet.ssrc) >>> 0, 8)
+    return Buffer.concat([header, packet.payload])
+  }
+
+  setStopCallback(cb: () => Promise<void>): void {
+    this.stopCallback = cb
+  }
+
+  async start(): Promise<{ http: number; https: number }> {
+    this.httpServer = http.createServer((req, res) => this.handle(req, res, false))
+    this.httpsServer = this.tls ? https.createServer({ key: this.tls.key, cert: this.tls.cert }, (req, res) => this.handle(req, res, true)) : null
+
+    this.wss = new WebSocketServer({ noServer: true })
+    const upgrade = (server: http.Server) => {
+      server.on('upgrade', (req: IncomingMessage, socket, head) => {
+        const url = new URL(req.url ?? '/', 'https://local')
+        const device = this.authenticateWs(req)
+        if (!device) {
+          socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
+          socket.destroy()
+          return
+        }
+        if (!['/ws/control', '/ws/terminal', '/ws/stream'].includes(url.pathname)) {
+          socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
+          socket.destroy()
+          return
+        }
+        this.wss?.handleUpgrade(req, socket, head, (ws) => {
+          ws.send(JSON.stringify({ t: 'auth', ok: true, device: device.name }))
+          if (url.pathname === '/ws/control') this.attachControl(ws, device, req)
+          if (url.pathname === '/ws/terminal') this.attachTerminal(ws, device)
+          if (url.pathname === '/ws/stream') void this.attachFallback(ws, device, url)
+        })
+      })
+    }
+    upgrade(this.httpServer)
+    if (this.httpsServer) upgrade(this.httpsServer)
+
+    await new Promise<void>((resolve) => this.httpServer?.listen(this.cfg.httpPort, '0.0.0.0', () => resolve()))
+    if (this.httpsServer) {
+      await new Promise<void>((resolve) => this.httpsServer?.listen(this.cfg.httpsPort, '0.0.0.0', () => resolve()))
+    }
+    return { http: this.cfg.httpPort, https: this.tls ? this.cfg.httpsPort : 0 }
+  }
+
+  async stop(): Promise<void> {
+    for (const ws of [...this.controlClients, ...this.fallbackClients]) {
+      try {
+        ws.close()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.controlClients.clear()
+    this.fallbackClients.clear()
+    for (const peer of this.peers) await peer.close()
+    this.peers.clear()
+    await this.stream.stop()
+    this.terminal.dispose()
+    this.wss?.close()
+    await new Promise<void>((resolve) => (this.httpServer ? this.httpServer.close(() => resolve()) : resolve()))
+    await new Promise<void>((resolve) => (this.httpsServer ? this.httpsServer.close(() => resolve()) : resolve()))
+  }
+
+  get eventLoopOk(): boolean {
+    return Boolean(this.httpServer?.listening)
+  }
+
+  async refreshTailscale(force = false): Promise<TailscaleState> {
+    if (!force && now() - this.tailscaleAt < 30_000) return this.tailscale
+    this.tailscale = await tailscaleStatus()
+    this.serveEnabled = this.tailscale.running ? await tailscaleServeEnabled() : false
+    this.tailscaleAt = now()
+    return this.tailscale
+  }
+
+  async addresses(): Promise<Array<{ url: string; kind: string; trusted: boolean }>> {
+    const ts = await this.refreshTailscale()
+    return reachableAddresses({
+      httpsPort: this.cfg.httpsPort,
+      tailscale: ts,
+      tunnelUrl: this.cfg.tls.cloudflareUrl,
+      tailscaleServe: this.serveEnabled || Boolean(this.cfg.tls.tailscaleServe),
+    })
+  }
+
+  private authenticate(req: IncomingMessage): Device | null {
+    const header = req.headers.authorization
+    const token = header?.startsWith('Bearer ')
+      ? header.slice(7)
+      : (new URL(req.url ?? '/', 'https://x').searchParams.get('token') ?? null)
+    // A supplied token must always be valid. Never fall back to the local bypass.
+    if (token) return this.auth.verify(token)
+    if (isLoopback(req)) {
+      // The PC's own panel acts as a local device; it never leaves loopback.
+      return { id: 'local', name: 'This PC', secretHash: '', createdAt: now(), lastSeen: now(), lastIp: '127.0.0.1', platform: 'windows' }
+    }
+    return null
+  }
+
+  private authenticateWs(req: IncomingMessage): Device | null {
+    const proto = String(req.headers['sec-websocket-protocol'] ?? '')
+    const parts = proto.split(',').map((p) => p.trim())
+    const token = parts[1] ?? new URL(req.url ?? '/', 'https://x').searchParams.get('token')
+    return this.auth.verify(token ?? null)
+  }
+
+  private cors(req: IncomingMessage, res: ServerResponse): void {
+    res.setHeader('access-control-allow-origin', req.headers.origin ?? '*')
+    res.setHeader('access-control-allow-headers', 'authorization,content-type,x-filename,x-pca-confirm')
+    res.setHeader('access-control-allow-methods', 'GET,POST,PATCH,DELETE,OPTIONS')
+    res.setHeader('access-control-max-age', '86400')
+    res.setHeader('vary', 'origin')
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse, secure: boolean): Promise<void> {
+    const url = new URL(req.url ?? '/', `${secure ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`)
+    this.cors(req, res)
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204)
+      res.end()
+      return
+    }
+    const isLocal = isLoopback(req)
+
+    // Plain HTTP is fine for the local panel and, by design, for a LAN device once TLS fails.
+    if (!secure && !isLocal && url.pathname !== '/api/pair/claim' && !url.pathname.startsWith('/api/')) {
+      res.writeHead(301, { location: `https://${req.headers.host?.split(':')[0]}:${this.cfg.httpsPort}${url.pathname}` })
+      res.end()
+      return
+    }
+
+    try {
+      await this.route(req, res, url, isLocal)
+    } catch (err) {
+      const message = (err as Error).message || 'server error'
+      this.log.warn(`${req.method} ${url.pathname} failed: ${message}`)
+      if (!res.headersSent) json(res, 400, { error: message })
+      else res.end()
+    }
+  }
+
+  private async route(req: IncomingMessage, res: ServerResponse, url: URL, isLocal: boolean): Promise<void> {
+    const method = req.method ?? 'GET'
+    const segments = url.pathname.split('/').filter(Boolean)
+    const body = method === 'POST' || method === 'PATCH' ? await readJson(req).catch(() => ({})) : {}
+    const device = this.authenticate(req)
+
+    const needAuth = (): Device => {
+      if (!device) {
+        json(res, 401, { error: 'unauthorized' })
+        throw new Error('unauthorized')
+      }
+      return device
+    }
+
+    // ---- public ----
+    if (url.pathname === '/' || url.pathname === '/pc') {
+      if (!isLocal && !device) {
+        text(res, 200, 'PC ANYWHERE host is running. Open the viewer URL from your phone.')
+        return
+      }
+      text(res, 200, panelHtml(this.cfg.hostName, this.version), 'text/html; charset=utf-8')
+      return
+    }
+    if (url.pathname === '/health') {
+      const body = JSON.stringify({ ok: true, version: this.version, uptime: Math.round((now() - this.startedAt) / 1000) })
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': req.headers.origin ?? '*',
+        'content-length': Buffer.byteLength(body),
+      })
+      res.end(body)
+      return
+    }
+    if (url.pathname === '/api/info' && method === 'GET') {
+      const urls = await this.addresses()
+      json(res, 200, {
+        product: 'PC ANYWHERE',
+        version: this.version,
+        hostName: this.cfg.hostName,
+        online: true,
+        viewerUrl: this.cfg.viewerUrl,
+        devices: this.auth.devices().length,
+        pairing: { active: this.auth.pairingActive(), expiresAt: this.cfg.pairing?.expiresAt ?? 0 },
+        streamRunning: this.stream.running,
+        stream: this.stream.stats(),
+        urls: urls.map((u) => u.url),
+        tls: { mode: this.cfg.tls.mode, trusted: urls.some((u) => u.trusted), serve: this.serveEnabled },
+        local: isLocal,
+      })
+      return
+    }
+    if (url.pathname === '/api/pair/claim' && method === 'POST') {
+      const payload = body as { code?: string; deviceName?: string; platform?: string }
+      const result = this.auth.claim({
+        code: String(payload.code ?? ''),
+        deviceName: String(payload.deviceName ?? 'iPhone'),
+        platform: String(payload.platform ?? 'unknown'),
+        ip: req.socket.remoteAddress ?? '',
+      })
+      if (!result.ok) {
+        json(res, 401, { error: result.reason })
+        return
+      }
+      json(res, 200, {
+        deviceId: result.device.id,
+        token: result.token,
+        hostName: this.cfg.hostName,
+        version: this.version,
+        stream: this.cfg.stream,
+      })
+      return
+    }
+
+    // ---- everything below needs a device ----
+    const authed = needAuth()
+
+    if (url.pathname === '/api/pair/new' && method === 'POST') {
+      const pairing = this.auth.newPairingCode()
+      const urls = await this.addresses()
+      const primary = this.cfg.tls.publicUrl ?? urls[0]?.url ?? `https://127.0.0.1:${this.cfg.httpsPort}`
+      json(res, 200, { ...pairing, link: pairLink(this.cfg.viewerUrl, primary, pairing.code) })
+      return
+    }
+    if (url.pathname === '/api/pair/qr' && method === 'GET') {
+      if (!this.auth.pairingActive()) this.auth.newPairingCode()
+      const pairing = this.auth.pairingInfo()
+      const urls = await this.addresses()
+      const primary = this.cfg.tls.publicUrl ?? urls[0]?.url ?? `https://127.0.0.1:${this.cfg.httpsPort}`
+      const link = pairLink(this.cfg.viewerUrl, primary, pairing.code ?? '')
+      json(res, 200, { dataUrl: await qrDataUrl(link), link, code: pairing.code, expiresAt: pairing.expiresAt, hostUrl: primary })
+      return
+    }
+    if (url.pathname === '/api/system' && method === 'GET') {
+      json(res, 200, await snapshot(this.helper))
+      return
+    }
+    if (url.pathname === '/api/net' && method === 'GET') {
+      json(res, 200, {
+        tailscale: await this.refreshTailscale(true),
+        urls: await this.addresses(),
+        serve: this.serveEnabled,
+      })
+      return
+    }
+    if (url.pathname === '/api/net/tailscale-serve' && method === 'POST') {
+      const result = await enableTailscaleServe(this.cfg.httpPort)
+      this.cfg.tls.tailscaleServe = result.ok
+      this.cfg.tls.trusted = result.ok
+      saveConfig(this.cfg)
+      this.tailscaleAt = 0
+      this.auth.audit({ event: 'net.tailscaleServe', deviceId: authed.id, detail: result.detail })
+      json(res, 200, { ...result, urls: await this.addresses() })
+      return
+    }
+    if (url.pathname === '/api/devices' && method === 'GET') {
+      json(res, 200, { devices: this.auth.devices(), current: authed.id })
+      return
+    }
+    if (segments[0] === 'api' && segments[1] === 'devices' && segments[2] && method === 'DELETE') {
+      json(res, 200, { revoked: this.auth.revoke(segments[2]) })
+      return
+    }
+    if (url.pathname === '/api/devices/revoke-all' && method === 'POST') {
+      this.auth.revokeAll()
+      json(res, 200, { ok: true })
+      return
+    }
+    if (url.pathname === '/api/audit' && method === 'GET') {
+      json(res, 200, { entries: this.auth.recentAudit(120) })
+      return
+    }
+    if (url.pathname === '/api/config' && method === 'GET') {
+      const { devices: _d, ...safe } = this.cfg
+      json(res, 200, safe)
+      return
+    }
+    if (url.pathname === '/api/config' && method === 'PATCH') {
+      const patch = body as Partial<Config>
+      if (patch.stream) this.cfg.stream = { ...this.cfg.stream, ...patch.stream }
+      if (patch.security) this.cfg.security = { ...this.cfg.security, ...patch.security }
+      if (patch.tls) this.cfg.tls = { ...this.cfg.tls, ...patch.tls }
+      if (typeof patch.viewerUrl === 'string') this.cfg.viewerUrl = patch.viewerUrl
+      if (typeof patch.autoStart === 'boolean') this.cfg.autoStart = patch.autoStart
+      saveConfig(this.cfg)
+      json(res, 200, { ok: true, stream: this.cfg.stream })
+      return
+    }
+    if (url.pathname === '/api/stream/start' && method === 'POST') {
+      await this.startPipeline(body as Partial<StreamOptions>)
+      json(res, 200, this.stream.stats())
+      return
+    }
+    if (url.pathname === '/api/stream/offer' && method === 'POST') {
+      const payload = body as { sdp?: string; codec?: Codec; fps?: number; bitrate?: number; monitor?: number; fit?: boolean; audio?: boolean }
+      if (!payload.sdp) throw new Error('sdp required')
+      await this.startPipeline({
+        codec: payload.codec,
+        fps: payload.fps,
+        bitrateMbps: payload.bitrate,
+        monitor: payload.monitor,
+        fit: payload.fit,
+        audio: payload.audio,
+      })
+      const params = await this.stream.waitForParamSets(3000)
+      const peer = new WebRtcPeer(this.log, this.iceServers())
+      const answer = await peer.answer(payload.sdp, params, this.cfg.stream.audio)
+      this.peers.add(peer)
+      json(res, 200, { sdp: answer.sdp, videoPayloadType: answer.videoPayloadType, settings: this.stream.options, stats: this.stream.stats() })
+      return
+    }
+    if (url.pathname === '/api/stream/stop' && method === 'POST') {
+      for (const peer of this.peers) await peer.close()
+      this.peers.clear()
+      await this.stream.stop()
+      json(res, 200, { ok: true })
+      return
+    }
+    if (url.pathname === '/api/stream/restart' && method === 'POST') {
+      await this.startPipeline({})
+      json(res, 200, this.stream.stats())
+      return
+    }
+    if (url.pathname === '/api/stream/settings' && method === 'GET') {
+      json(res, 200, { settings: this.stream.options, stats: this.stream.stats() })
+      return
+    }
+
+    // ---- files ----
+    if (url.pathname === '/api/fs/list' && method === 'GET') {
+      const target = url.searchParams.get('path') || this.files.allowedRoots[0]
+      json(res, 200, await this.files.list(target))
+      return
+    }
+    if (url.pathname === '/api/fs/stat' && method === 'GET') {
+      json(res, 200, await this.files.stat(url.searchParams.get('path') ?? ''))
+      return
+    }
+    if (url.pathname === '/api/fs/mkdir' && method === 'POST') {
+      const p = body as { path?: string }
+      json(res, 200, await this.files.mkdir(String(p.path ?? '')))
+      return
+    }
+    if (url.pathname === '/api/fs/rename' && method === 'POST') {
+      const p = body as { from?: string; to?: string }
+      json(res, 200, await this.files.rename(String(p.from ?? ''), String(p.to ?? '')))
+      return
+    }
+    if (url.pathname === '/api/fs/move' && method === 'POST') {
+      const p = body as { from?: string; toDir?: string }
+      json(res, 200, await this.files.move(String(p.from ?? ''), String(p.toDir ?? '')))
+      return
+    }
+    if (url.pathname === '/api/fs/copy' && method === 'POST') {
+      const p = body as { from?: string; toDir?: string }
+      json(res, 200, await this.files.copy(String(p.from ?? ''), String(p.toDir ?? '')))
+      return
+    }
+    if (url.pathname === '/api/fs/delete' && method === 'POST') {
+      const p = body as { paths?: string[]; confirm?: boolean }
+      if (this.cfg.security.requireConfirmation && !p.confirm) throw new Error('confirmation required')
+      const result = await this.files.remove(p.paths ?? [])
+      this.auth.audit({ event: 'fs.delete', deviceId: authed.id, deviceName: authed.name, detail: `${result.removed.length} item(s)` })
+      json(res, 200, result)
+      return
+    }
+    if (url.pathname === '/api/fs/unzip' && method === 'POST') {
+      const p = body as { path?: string; destination?: string | null }
+      json(res, 200, await this.files.unzip(String(p.path ?? ''), p.destination ?? null))
+      return
+    }
+    if (url.pathname === '/api/fs/download' && method === 'GET') {
+      const target = url.searchParams.get('path') ?? ''
+      const { stream, size } = this.files.createReadStream(target)
+      const range = req.headers.range
+      res.setHeader('accept-ranges', 'bytes')
+      res.setHeader('content-type', 'application/octet-stream')
+      res.setHeader('content-disposition', `attachment; filename="${path.basename(target).replace(/"/g, '')}"`)
+      if (range) {
+        const match = range.match(/bytes=(\d*)-(\d*)/)
+        const start = match && match[1] ? Number(match[1]) : 0
+        const end = match && match[2] ? Number(match[2]) : size - 1
+        res.writeHead(206, { 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 })
+        stream.pipe(res)
+        return
+      }
+      res.writeHead(200, { 'content-length': size })
+      await pipeline(stream, res)
+      return
+    }
+    if (url.pathname === '/api/fs/upload' && method === 'POST') {
+      const dir = url.searchParams.get('path') ?? ''
+      const name = String(req.headers['x-filename'] ?? 'upload.bin').replace(/[\\/:*?"<>|]/g, '_')
+      const destination = path.join(this.files.resolve(dir), name)
+      const out = fs.createWriteStream(destination)
+      let bytes = 0
+      req.on('data', (chunk: Buffer) => (bytes += chunk.length))
+      await pipeline(req, out)
+      this.auth.audit({ event: 'fs.upload', deviceId: authed.id, deviceName: authed.name, detail: `${name} (${bytes} bytes)` })
+      json(res, 200, { path: destination, bytes })
+      return
+    }
+
+    // ---- apps ----
+    if (url.pathname === '/api/apps' && method === 'GET') {
+      json(res, 200, { apps: await this.apps.installed(url.searchParams.get('force') === '1') })
+      return
+    }
+    if (url.pathname === '/api/apps/running' && method === 'GET') {
+      json(res, 200, { apps: await this.apps.running() })
+      return
+    }
+    if (url.pathname === '/api/apps/search' && method === 'GET') {
+      text(res, 200, await this.apps.wingetSearch(url.searchParams.get('q') ?? ''))
+      return
+    }
+    if (url.pathname === '/api/apps/launch' && method === 'POST') {
+      const p = body as { path?: string; args?: string; elevated?: boolean }
+      if (!p.path) throw new Error('path required')
+      const result = await this.apps.launch(p.path, p.args ?? '', Boolean(p.elevated))
+      this.auth.audit({ event: 'app.launch', deviceId: authed.id, deviceName: authed.name, detail: p.path })
+      json(res, 200, result)
+      return
+    }
+    if (url.pathname === '/api/apps/close' && method === 'POST') {
+      const p = body as { pid?: number; name?: string }
+      if (p.pid) await this.apps.close(Number(p.pid))
+      else if (p.name) await this.apps.closeName(String(p.name))
+      else throw new Error('pid or name required')
+      json(res, 200, { ok: true })
+      return
+    }
+    if (url.pathname === '/api/apps/install' && method === 'POST') {
+      const p = body as { id?: string }
+      if (!p.id) throw new Error('package id required')
+      json(res, 200, this.apps.install('install', p.id))
+      return
+    }
+    if (url.pathname === '/api/apps/uninstall' && method === 'POST') {
+      const p = body as { id?: string; confirm?: boolean }
+      if (!p.id) throw new Error('package id required')
+      if (!p.confirm) throw new Error('confirmation required')
+      json(res, 200, this.apps.install('uninstall', p.id))
+      return
+    }
+    if (url.pathname === '/api/apps/uninstall-local' && method === 'POST') {
+      const p = body as { uninstall?: string; confirm?: boolean }
+      if (!p.confirm) throw new Error('confirmation required')
+      const result = await this.apps.uninstallLocal(String(p.uninstall ?? ''))
+      this.auth.audit({ event: 'app.uninstall', deviceId: authed.id, deviceName: authed.name, detail: String(p.uninstall ?? '').slice(0, 120) })
+      json(res, 200, result)
+      return
+    }
+    if (segments[0] === 'api' && segments[1] === 'jobs' && segments[2]) {
+      if (segments[3] === 'cancel' && method === 'POST') {
+        json(res, 200, { cancelled: this.apps.cancelJob(segments[2]) })
+        return
+      }
+      if (method === 'GET') {
+        const job = this.apps.job(segments[2])
+        if (!job) json(res, 404, { error: 'job not found' })
+        else json(res, 200, job)
+        return
+      }
+    }
+
+    // ---- consoles ----
+    if (url.pathname === '/api/consoles' && method === 'GET') {
+      const list = consoleTargets().map((t) => ({ ...t, hint: t.available ? null : missingInstallHint(t.id) }))
+      json(res, 200, { targets: list })
+      return
+    }
+    if (segments[0] === 'api' && segments[1] === 'consoles' && segments[2] && segments[3] === 'start' && method === 'POST') {
+      const target = consoleTargets().find((t) => t.id === segments[2])
+      if (!target) throw new Error('unknown target')
+      const result = await launchConsole(target, this.apps)
+      this.auth.audit({ event: 'console.start', deviceId: authed.id, deviceName: authed.name, detail: target.id })
+      json(res, 200, result)
+      return
+    }
+
+    // ---- terminal ----
+    if (url.pathname === '/api/term/run' && method === 'POST') {
+      const p = body as { command?: string; shell?: 'powershell' | 'cmd' | 'pwsh' }
+      if (!p.command) throw new Error('command required')
+      this.auth.audit({ event: 'term.run', deviceId: authed.id, deviceName: authed.name, detail: p.command.slice(0, 160) })
+      json(res, 200, await this.terminal.run(p.command, p.shell ?? 'powershell'))
+      return
+    }
+    if (url.pathname === '/api/term/cancel' && method === 'POST') {
+      this.terminal.cancel()
+      json(res, 200, { ok: true })
+      return
+    }
+    if (url.pathname === '/api/term/elevated' && method === 'POST') {
+      const p = body as { command?: string; confirm?: boolean }
+      if (!p.command) throw new Error('command required')
+      if (!p.confirm) throw new Error('confirmation required: this shows a UAC prompt on the PC')
+      this.auth.audit({ event: 'term.elevated', deviceId: authed.id, deviceName: authed.name, detail: p.command.slice(0, 160) })
+      json(res, 200, await this.terminal.runElevated(p.command))
+      return
+    }
+
+    // ---- power ----
+    if (url.pathname === '/api/power' && method === 'POST') {
+      const p = body as { action?: string; confirm?: boolean }
+      if (!p.confirm) throw new Error('confirmation required')
+      json(res, 200, await this.power(p.action ?? ''))
+      return
+    }
+
+    json(res, 404, { error: 'not found' })
+  }
+
+  private iceServers(): Array<{ urls: string; username?: string; credential?: string }> {
+    const servers: Array<{ urls: string; username?: string; credential?: string }> = this.cfg.network.stun.map((urls) => ({ urls }))
+    if (this.cfg.network.turn) servers.push(this.cfg.network.turn)
+    return servers
+  }
+
+  private async startPipeline(patch: Partial<StreamOptions>): Promise<void> {
+    const monitors = await this.helper.monitors()
+    const index = clamp(Number(patch.monitor ?? this.cfg.stream.monitor), 0, Math.max(0, monitors.length - 1))
+    const monitor = monitors[index]
+    const options: Partial<StreamOptions> = {
+      codec: patch.codec ?? this.cfg.stream.codec,
+      fps: patch.fps ?? this.cfg.stream.fps,
+      bitrateMbps: patch.bitrateMbps ?? this.cfg.stream.bitrateMbps,
+      monitor: index,
+      monitorWidth: monitor?.width ?? 2560,
+      monitorHeight: monitor?.height ?? 1440,
+      fit: patch.fit ?? this.cfg.stream.fit === 'fit',
+      audio: patch.audio ?? this.cfg.stream.audio,
+      aspect: { w: 2778, h: 1284 },
+    }
+    if (this.stream.running) {
+      const same =
+        this.stream.options.codec === options.codec &&
+        this.stream.options.fps === options.fps &&
+        this.stream.options.bitrateMbps === options.bitrateMbps &&
+        this.stream.options.monitor === options.monitor &&
+        this.stream.options.fit === options.fit &&
+        this.stream.options.audio === options.audio
+      if (same) return
+    }
+    await this.stream.start(options)
+    this.cfg.stream.codec = this.stream.options.codec
+    this.cfg.stream.fps = this.stream.options.fps
+    this.cfg.stream.bitrateMbps = this.stream.options.bitrateMbps
+    this.cfg.stream.monitor = this.stream.options.monitor
+    this.cfg.stream.audio = this.stream.options.audio
+    saveConfig(this.cfg)
+  }
+
+  private async power(action: string): Promise<{ ok: boolean }> {
+    const { execFile } = await import('node:child_process')
+    const run = (file: string, args: string[]) =>
+      new Promise<void>((resolve) => execFile(file, args, { windowsHide: true, timeout: 8000 }, () => resolve()))
+    if (action === 'lock') await run('rundll32.exe', ['user32.dll,LockWorkStation'])
+    else if (action === 'sleep') await run('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0'])
+    else if (action === 'restart') await run('shutdown.exe', ['/r', '/t', '5'])
+    else if (action === 'shutdown') await run('shutdown.exe', ['/s', '/t', '5'])
+    else throw new Error('unknown power action')
+    this.auth.audit({ event: 'power.' + action })
+    return { ok: true }
+  }
+
+  // ---- websockets ----
+
+  private attachControl(ws: WebSocket, device: Device, req: IncomingMessage): void {
+    this.controlClients.add(ws)
+    this.auth.touch(device, req.socket.remoteAddress ?? '')
+    ws.send(JSON.stringify({ t: 'hello', host: this.cfg.hostName, stream: this.stream.stats(), device: device.name }))
+
+    ws.on('message', (raw) => {
+      let msg: Record<string, unknown>
+      try {
+        msg = JSON.parse(raw.toString())
+      } catch {
+        return
+      }
+      void this.onControlMessage(ws, msg)
+    })
+    ws.on('close', () => {
+      this.controlClients.delete(ws)
+      if (this.controlClients.size === 0 && this.fallbackClients.size === 0) {
+        // No viewer left: close the peer and free the encoder after a short grace period.
+        setTimeout(async () => {
+          if (this.controlClients.size > 0 || this.fallbackClients.size > 0) return
+          for (const peer of this.peers) await peer.close()
+          this.peers.clear()
+        }, 15_000)
+      }
+    })
+  }
+
+  private async onControlMessage(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {
+    const t = String(msg.t ?? '')
+    try {
+      switch (t) {
+        case 'move': {
+          const x = Number(msg.x)
+          const y = Number(msg.y)
+          if (Number.isFinite(x) && Number.isFinite(y)) await this.helper.call('move', { x: clamp(x, 0, 1), y: clamp(y, 0, 1) })
+          break
+        }
+        case 'moveRel':
+          await this.helper.call('moveRel', { dx: Number(msg.dx) || 0, dy: Number(msg.dy) || 0 })
+          break
+        case 'button':
+          await this.helper.call('button', { button: String(msg.button ?? 'left'), action: String(msg.action ?? 'click') })
+          break
+        case 'wheel':
+          await this.helper.call('wheel', { delta: clamp(Number(msg.delta) || 0, -2400, 2400) })
+          break
+        case 'hwheel':
+          await this.helper.call('hwheel', { delta: clamp(Number(msg.delta) || 0, -2400, 2400) })
+          break
+        case 'key': {
+          const vk = Number(msg.vk) || VK[String(msg.key ?? '')] || 0
+          if (vk > 0) await this.helper.call('key', { vk, down: Boolean(msg.down), extended: Boolean(msg.extended) })
+          break
+        }
+        case 'combo': {
+          const keys = Array.isArray(msg.keys) ? (msg.keys as unknown[]).map((k) => VK[String(k)] ?? Number(k)) : []
+          const valid = keys.filter((k) => Number.isFinite(k) && k > 0)
+          for (const vk of valid) await this.helper.call('key', { vk, down: true })
+          for (const vk of [...valid].reverse()) await this.helper.call('key', { vk, down: false })
+          break
+        }
+        case 'text':
+          await this.helper.call('text', { text: String(msg.text ?? '') })
+          break
+        case 'clipboard.get': {
+          const result = await this.helper.call('clipboard.get')
+          ws.send(JSON.stringify({ t: 'clipboard', text: result.text ?? '' }))
+          break
+        }
+        case 'clipboard.set':
+          await this.helper.call('clipboard.set', { text: String(msg.text ?? '') })
+          ws.send(JSON.stringify({ t: 'clipboard.ok' }))
+          break
+        case 'stats': {
+          const rtt = Number(msg.rtt)
+          const dropped = Number(msg.dropped)
+          if (Number.isFinite(rtt)) this.rttSamples.push(rtt)
+          if (Number.isFinite(dropped)) this.dropSamples.push(dropped)
+          if (this.rttSamples.length > 10) this.rttSamples.shift()
+          if (this.dropSamples.length > 10) this.dropSamples.shift()
+          ws.send(JSON.stringify({ t: 'stats', stream: this.stream.stats(), clients: this.controlClients.size }))
+          await this.adaptBitrate()
+          break
+        }
+        case 'keyframe':
+          this.stream.requestKeyframe()
+          break
+        case 'ping':
+          ws.send(JSON.stringify({ t: 'pong', ts: msg.ts }))
+          break
+        default:
+          break
+      }
+    } catch (err) {
+      ws.send(JSON.stringify({ t: 'error', message: (err as Error).message }))
+    }
+  }
+
+  /** Coarse but honest adaptive bitrate: step down on loss, step up when clean. */
+  private async adaptBitrate(): Promise<void> {
+    if (now() - this.lastBitrateChange < 6000) return
+    if (this.dropSamples.length < 4) return
+    const avgDrop = this.dropSamples.reduce((a, b) => a + b, 0) / this.dropSamples.length
+    const avgRtt = this.rttSamples.length ? this.rttSamples.reduce((a, b) => a + b, 0) / this.rttSamples.length : 0
+    const current = this.stream.options.bitrateMbps
+    let next = current
+    if (avgDrop > 3) next = Math.max(4, Math.round(current * 0.7))
+    else if (avgDrop < 0.5 && avgRtt < 80 && current < 80) next = Math.min(80, Math.round(current * 1.2))
+    if (next !== current) {
+      this.lastBitrateChange = now()
+      this.dropSamples = []
+      this.log.info(`adaptive bitrate ${current} -> ${next} Mbps (drop ${avgDrop.toFixed(1)}%, rtt ${avgRtt.toFixed(0)}ms)`)
+      await this.stream.setBitrate(next)
+    }
+  }
+
+  private attachTerminal(ws: WebSocket, _device: Device): void {
+    ws.on('message', async (raw) => {
+      let msg: Record<string, unknown>
+      try {
+        msg = JSON.parse(raw.toString())
+      } catch {
+        return
+      }
+      if (msg.t === 'run') {
+        try {
+          const result = await this.terminal.run(String(msg.command ?? ''), (msg.shell as 'powershell') ?? 'powershell')
+          ws.send(JSON.stringify({ t: 'result', ...result }))
+        } catch (err) {
+          ws.send(JSON.stringify({ t: 'result', exitCode: -1, output: (err as Error).message, cancelled: false, durationMs: 0 }))
+        }
+      } else if (msg.t === 'cancel') {
+        this.terminal.cancel()
+      } else if (msg.t === 'elevated') {
+        if (msg.confirm !== true) {
+          ws.send(JSON.stringify({ t: 'error', message: 'confirmation required' }))
+          return
+        }
+        try {
+          const result = await this.terminal.runElevated(String(msg.command ?? ''))
+          ws.send(JSON.stringify({ t: 'elevated', ...result }))
+        } catch (err) {
+          ws.send(JSON.stringify({ t: 'error', message: (err as Error).message }))
+        }
+      }
+    })
+  }
+
+  /** WebSocket transport for browsers that cannot do WebRTC: H.264 Annex B + WebCodecs. */
+  private async attachFallback(ws: WebSocket, _device: Device, url: URL): Promise<void> {
+    const codec = (url.searchParams.get('codec') ?? 'h264') as Codec
+    const fps = Number(url.searchParams.get('fps') ?? 60)
+    const bitrate = Number(url.searchParams.get('bitrate') ?? 24)
+    if (codec !== 'h264') {
+      ws.send(JSON.stringify({ t: 'error', message: 'compatibility mode supports H.264 only' }))
+      ws.close()
+      return
+    }
+    this.fallbackClients.add(ws)
+    await this.startPipeline({ codec: 'h264', fps, bitrateMbps: bitrate })
+    const params = await this.stream.waitForParamSets(3000)
+    ws.send(
+      JSON.stringify({
+        t: 'config',
+        codec: 'h264',
+        codecString: `avc1.${params?.profileLevelId ?? '42e01f'}`,
+        width: this.stream.options.monitorWidth,
+        height: this.stream.options.monitorHeight,
+        fps: this.stream.options.fps,
+      }),
+    )
+    ws.on('close', () => this.fallbackClients.delete(ws))
+  }
+}

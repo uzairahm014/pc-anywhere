@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { Auth } from './auth.js'
+import { Helper } from './helper.js'
+import { StreamPipeline } from './stream.js'
+import { FileService } from './files.js'
+import { AppService } from './apps.js'
+import { TerminalSession } from './terminal.js'
+import { Host } from './server.js'
+import { Logger } from './logger.js'
+import { loadConfig, logPath, saveConfig } from './config.js'
+import { selfSigned, fromFiles, tailscaleCert, type TlsMaterial } from './certs.js'
+import { findFfmpeg } from './ffmpeg.js'
+import { reachableAddresses, tailscaleStatus } from './network.js'
+import { Setup } from './setup.js'
+import { qrTerminal, pairLink } from './qr.js'
+
+const VERSION = '1.0.0'
+const isPkg = typeof (process as unknown as { pkg?: unknown }).pkg !== 'undefined'
+
+function packageRoot(): string {
+  // pkg puts the bundle in a snapshot; real files (helper exe, ffmpeg) sit next to the binary.
+  if (isPkg) return path.dirname(process.execPath)
+  return path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..')
+}
+
+function helperPath(): string {
+  const root = packageRoot()
+  const candidates = [
+    path.join(root, 'PCAnywhere.Helper.exe'),
+    path.join(root, 'helper', 'PCAnywhere.Helper.exe'),
+    path.join(root, 'bin', 'PCAnywhere.Helper.exe'),
+  ]
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0]
+}
+
+function banner(hostName: string): void {
+  const line = '─'.repeat(64)
+  console.log(`\n\x1b[38;5;39m${line}\x1b[0m`)
+  console.log('  \x1b[1mPC ANYWHERE\x1b[0m  ·  remote desktop, gaming and files from any browser')
+  console.log(`  host: \x1b[1m${hostName}\x1b[0m   version ${VERSION}`)
+  console.log(`\x1b[38;5;39m${line}\x1b[0m\n`)
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2)
+  const flags = new Set(args.filter((a) => a.startsWith('--')))
+  const cfg = loadConfig()
+  const log = new Logger(logPath(), (process.env.PCA_LOG_LEVEL as 'info') ?? 'info').child('host')
+
+  banner(cfg.hostName)
+
+  const exePath = isPkg ? process.execPath : path.join(packageRoot(), 'dist', 'index.js')
+
+  if (flags.has('--setup') || flags.has('--install')) {
+    const setup = new Setup(cfg, log, exePath)
+    const steps = await setup.run(true)
+    saveConfig(cfg)
+    console.log('\nSetup result:')
+    for (const step of steps) {
+      const mark = step.status === 'ok' ? '✔' : step.status === 'fixed' ? '✔' : step.status === 'manual' ? '!' : '✖'
+      console.log(`  ${mark} ${step.label.padEnd(26)} ${step.detail}`)
+    }
+    console.log('\n' + Setup.summary(steps) + '\n')
+    if (!flags.has('--headless')) return
+  }
+
+  const ffmpeg = findFfmpeg(cfg.ffmpegPath)
+  if (ffmpeg) cfg.ffmpegPath = ffmpeg
+  if (!ffmpeg) {
+    console.error('ffmpeg with NVENC was not found. Run: winget install Gyan.FFmpeg, then start PC ANYWHERE again.')
+  }
+
+  const helper = new Helper(helperPath(), log)
+  helper.start()
+
+  const auth = new Auth(cfg)
+  const stream = new StreamPipeline(ffmpeg ?? 'ffmpeg', helper, log)
+  const files = new FileService()
+  const apps = new AppService(helper, log)
+  const terminal = new TerminalSession(log)
+
+  const ts = await tailscaleStatus()
+  let tls: TlsMaterial | null = null
+  if (cfg.tls.mode === 'files') {
+    tls = fromFiles(cfg.tls.certFile, cfg.tls.keyFile)
+    if (!tls) log.warn('configured TLS files are missing; falling back to a self-signed certificate')
+  }
+  if (!tls && cfg.tls.mode === 'tailscale' && ts.dnsName) {
+    tls = await tailscaleCert(ts.dnsName, log)
+  }
+  if (!tls) {
+    const ips = [...ts.ips]
+    tls = selfSigned(cfg.hostName, ips)
+  }
+  log.info(`TLS mode: ${tls.source}${tls.trusted ? ' (trusted by the phone)' : ' (self-signed: the phone warns once)'}`)
+
+  const host = new Host({
+    cfg,
+    auth,
+    helper,
+    stream,
+    files,
+    apps,
+    terminal,
+    log,
+    version: VERSION,
+    tls: { key: tls.key, cert: tls.cert },
+    ffmpeg: ffmpeg ?? 'ffmpeg',
+  })
+
+  const ports = await host.start()
+  const tsAfter = await tailscaleStatus()
+  const urls = reachableAddresses({ httpsPort: ports.https || cfg.httpsPort, tailscale: tsAfter, tunnelUrl: cfg.tls.cloudflareUrl })
+
+  if (!auth.pairingActive()) auth.newPairingCode()
+  const pairing = auth.pairingInfo()
+  const primary = cfg.tls.publicUrl ?? urls[0]?.url ?? `https://127.0.0.1:${ports.https}`
+  const link = pairLink(cfg.viewerUrl, primary, pairing.code ?? '')
+
+  console.log(`  State       \x1b[32monline\x1b[0m`)
+  console.log(`  Panel       http://127.0.0.1:${ports.http}/`)
+  console.log(`  HTTPS       ${primary}`)
+  console.log(`  Pair code   \x1b[1m${pairing.code ?? '----'}\x1b[0m   (expires ${new Date(pairing.expiresAt).toLocaleTimeString()})`)
+  if (!tls.trusted) {
+    console.log('  \x1b[33mNote\x1b[0m       the certificate is self-signed. Enable Tailscale HTTPS for a clean certificate.')
+  }
+  console.log('\n  Open this link on the iPhone (Camera app reads the code):')
+  console.log(`  \x1b[36m${link}\x1b[0m\n`)
+  try {
+    console.log(await qrTerminal(link))
+  } catch {
+    /* the link is enough */
+  }
+  console.log('\n  Press Ctrl+C to stop.\n')
+
+  const shutdown = async (signal: string) => {
+    log.info(`shutting down (${signal})`)
+    await host.stop()
+    helper.stop()
+    process.exit(0)
+  }
+  process.on('SIGINT', () => void shutdown('SIGINT'))
+  process.on('SIGTERM', () => void shutdown('SIGTERM'))
+  process.on('uncaughtException', (err) => log.error('uncaught exception', err.stack ?? String(err)))
+  process.on('unhandledRejection', (err) => log.error('unhandled rejection', String(err)))
+
+  // Keep the tailnet view fresh so the panel shows the current address.
+  setInterval(() => void host.refreshTailscale(true), 60_000)
+
+  if (flags.has('--open')) {
+    spawn('cmd', ['/c', 'start', '', `http://127.0.0.1:${ports.http}/`], { windowsHide: true, detached: true })
+  }
+}
+
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

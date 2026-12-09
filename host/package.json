@@ -1,0 +1,35 @@
+{
+  "name": "@pcanywhere/host",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PC ANYWHERE Windows host: captures the real desktop, encodes with NVENC, serves WebRTC and secure device APIs.",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "pcanywhere": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:exe": "node scripts/build-exe.mjs",
+    "dev": "tsx src/index.ts",
+    "start": "node dist/index.js",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^2.4.1",
+    "werift": "^0.29.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/ws": "^8.5.13",
+    "@yao-pkg/pkg": "^6.26.3",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

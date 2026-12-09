@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../components/Icon'
+import { ConfirmSheet } from '../components/Sheet'
+import { api, type Session, type TerminalResult } from '../lib/api'
+
+type Line = { kind: 'in' | 'out' | 'err' | 'dim'; text: string }
+
+export function TerminalView({ session }: { session: Session }) {
+  const [lines, setLines] = useState<Line[]>([
+    { kind: 'dim', text: 'PC ANYWHERE terminal · runs as your signed-in Windows user\n' },
+  ])
+  const [command, setCommand] = useState('')
+  const [shell, setShell] = useState<'powershell' | 'cmd'>('powershell')
+  const [busy, setBusy] = useState(false)
+  const [history, setHistory] = useState<string[]>([])
+  const [historyIndex, setHistoryIndex] = useState(-1)
+  const [elevateOpen, setElevateOpen] = useState(false)
+  const outputRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight
+  }, [lines])
+
+  const append = (line: Line) => setLines((prev) => [...prev.slice(-400), line])
+
+  const run = async (text: string) => {
+    if (!text.trim() || busy) return
+    append({ kind: 'in', text: `\nPS ${text}\n` })
+    setBusy(true)
+    setHistory((prev) => [text, ...prev].slice(0, 60))
+    setHistoryIndex(-1)
+    try {
+      const result = await api<TerminalResult>(session, '/api/term/run', {
+        method: 'POST',
+        body: JSON.stringify({ command: text, shell }),
+      })
+      append({ kind: 'out', text: result.output || '(no output)' })
+      append({
+        kind: result.exitCode === 0 ? 'dim' : 'err',
+        text: `\n[exit ${result.exitCode} · ${(result.durationMs / 1000).toFixed(1)}s]\n`,
+      })
+    } catch (err) {
+      append({ kind: 'err', text: `${(err as Error).message}\n` })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const cancel = async () => {
+    await api(session, '/api/term/cancel', { method: 'POST' }).catch(() => undefined)
+    append({ kind: 'err', text: '\n[cancelled]\n' })
+    setBusy(false)
+  }
+
+  const elevated = async (text: string) => {
+    try {
+      await api(session, '/api/term/elevated', {
+        method: 'POST',
+        body: JSON.stringify({ command: text, confirm: true }),
+      })
+      append({ kind: 'dim', text: '\nElevated shell launched. Accept the UAC prompt on the PC.\n' })
+    } catch (err) {
+      append({ kind: 'err', text: `${(err as Error).message}\n` })
+    }
+  }
+
+  return (
+    <div className="fade-up">
+      <div className="card" style={{ padding: 12 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+          <select className="select" style={{ flex: 1 }} value={shell} onChange={(e) => setShell(e.target.value as 'powershell' | 'cmd')}>
+            <option value="powershell">PowerShell</option>
+            <option value="cmd">Command Prompt</option>
+          </select>
+          <button className="btn sm" onClick={() => setLines([])}>Clear</button>
+          {busy && (
+            <button className="btn sm danger" onClick={() => void cancel()}>
+              <Icon name="close" /> Stop
+            </button>
+          )}
+        </div>
+
+        <div className="term" ref={outputRef}>
+          {lines.map((line, index) => (
+            <span key={index} className={line.kind}>{line.text}</span>
+          ))}
+          {busy && <span className="dim">running…</span>}
+        </div>
+
+        <div className="term-input">
+          <input
+            className="input"
+            placeholder={shell === 'powershell' ? 'Get-Process | Select -First 5' : 'ipconfig /all'}
+            value={command}
+            onChange={(e) => setCommand(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                void run(command)
+                setCommand('')
+              } else if (e.key === 'ArrowUp') {
+                const next = Math.min(history.length - 1, historyIndex + 1)
+                if (history[next]) {
+                  setHistoryIndex(next)
+                  setCommand(history[next])
+                }
+                e.preventDefault()
+              } else if (e.key === 'ArrowDown') {
+                const next = Math.max(-1, historyIndex - 1)
+                setHistoryIndex(next)
+                setCommand(next === -1 ? '' : history[next] ?? '')
+                e.preventDefault()
+              }
+            }}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+          <button className="btn primary" onClick={() => { void run(command); setCommand('') }} disabled={busy || !command.trim()}>
+            Run
+          </button>
+        </div>
+      </div>
+
+      <div className="btn-row">
+        <button className="btn sm" onClick={() => void run('Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 ProcessName, CPU, WorkingSet')}>
+          Top processes
+        </button>
+        <button className="btn sm" onClick={() => void run('Get-Service | Where-Object Status -eq "Running" | Select-Object -First 15 Name, DisplayName')}>
+          Services
+        </button>
+        <button className="btn sm" onClick={() => void run('Get-Volume | Select-Object DriveLetter, FileSystemLabel, SizeRemaining, Size')}>
+          Disks
+        </button>
+        <button className="btn sm" onClick={() => setElevateOpen(true)}>
+          <Icon name="shield" /> Elevated
+        </button>
+      </div>
+
+      <div className="card plain" style={{ marginTop: 12 }}>
+        <h2>About this shell</h2>
+        <div className="tiny muted" style={{ lineHeight: 1.7 }}>
+          Commands run as your logged-in user through a persistent PowerShell process. A command stops when you
+          press Stop. Elevated commands open a separate window after a real Windows UAC prompt on the PC — this
+          app cannot approve UAC for you. Full-screen interactive tools (vim, top) are not supported because a
+          browser terminal has no Windows console host.
+        </div>
+      </div>
+
+      <ConfirmSheet
+        open={elevateOpen}
+        title="Run with administrator rights?"
+        confirmLabel="Open UAC prompt"
+        body={
+          <div className="sheet-body">
+            This opens a PowerShell window on the PC and asks Windows for administrator approval. Approve it on the
+            PC to continue. The command runs only after you approve.
+            <input
+              className="input"
+              style={{ marginTop: 12 }}
+              placeholder="Command to run elevated"
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+            />
+          </div>
+        }
+        onConfirm={() => void elevated(command)}
+        onClose={() => setElevateOpen(false)}
+      />
+    </div>
+  )
+}
