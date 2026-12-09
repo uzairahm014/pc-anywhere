@@ -14,9 +14,14 @@ feature that was skipped quietly.
 ## Installation and mobile OS rules
 
 - **iOS cannot install a web app programmatically.** Add to Home Screen is a user action in Safari.
-- **There is no `.ipa` file.** An iPhone app build needs Xcode on a Mac and an Apple signing
-  certificate, and this project has neither. The iPhone app is this website added to the Home
-  Screen (`manifest.webmanifest` plus `apple-mobile-web-app-*` tags), which is what the app does.
+- **The `.ipa` is unsigned.** GitHub Actions builds it on a macOS runner, but signing needs an
+  Apple Developer certificate that this project does not have. iOS refuses an unsigned app, so
+  you must sign it with your own Apple ID (Sideloadly, AltStore: seven days per sign) or your own
+  certificate. The Home Screen app (`manifest.webmanifest` plus `apple-mobile-web-app-*` tags)
+  needs no signing and never expires.
+- **A browser cannot wake a PC that is switched off.** Wake-on-LAN is a UDP packet to the network
+  card, and Safari cannot send one. Use the remote access switch instead: the PC keeps running
+  and can be opened again from the phone.
 - **The PC cannot install software on the iPhone.** Tailscale, and any other iOS app, must come from
   the App Store after you tap Install.
 - **A USB cable cannot pair the iPhone to the PC.** Safari has no access to the USB interface. USB

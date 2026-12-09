@@ -15,6 +15,12 @@ const RELEASES = [
     meta: 'Unzip anywhere, run PCAnywhere.exe',
     available: true,
   },
+  {
+    file: 'PCAnywhere-unsigned.ipa',
+    label: 'iPhone app (unsigned)',
+    meta: 'arm64 · sign it with your Apple ID before iOS installs it',
+    available: true,
+  },
 ]
 
 export function DownloadPage() {
@@ -97,9 +103,10 @@ export function DownloadPage() {
             <div className="grow">
               <div className="title">iPhone, iPad, Mac, Android · client</div>
               <div className="meta">Open this site, pair once, add to Home Screen. No App Store app is needed.</div>
-              <div className="meta" style={{ marginTop: 6, color: 'var(--warn)' }}>
-                There is no .ipa file. An iPhone app build needs Xcode on a Mac and an Apple signing certificate, so
-                this release does not ship one. The iPhone app is this site added to the Home Screen.
+              <div className="meta" style={{ marginTop: 6 }}>
+                The easiest path is this site added to the Home Screen: no signing, no expiry. The .ipa above is built
+                by GitHub Actions and is <strong>unsigned</strong>, so iOS refuses it until you sign it with your own
+                Apple ID (Sideloadly or AltStore, seven days) or your own certificate.
               </div>
             </div>
           </div>

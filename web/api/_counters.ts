@@ -70,6 +70,7 @@ export async function githubDownloads(): Promise<number | null> {
 export const DOWNLOAD_FILES = [
   'PC-Anywhere-1.0.0-Setup.exe',
   'PC-Anywhere-1.0.0-windows-x64.zip',
+  'PCAnywhere-unsigned.ipa',
   'SHA256SUMS.txt',
 ]
 

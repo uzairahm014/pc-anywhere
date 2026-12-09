@@ -81,6 +81,8 @@ Built artifacts on this machine:
 | Consoles | PS Remote Play, Xbox app, OBS passthrough | Real launchers |
 | Remote access | Tailscale (free) or LAN, optional `tailscale serve` HTTPS | Real |
 | Pairing | One-time 8-character code, per-device tokens, revocation, audit log | Real |
+| Remote access switch | On or off from the phone. Off stops the encoder, closes every viewer and answers 423 until the phone switches it back on | Real, covered by an e2e test |
+| PC power | Lock, sleep, restart, shut down from the phone | Real. A browser cannot wake a PC that is off |
 
 ---
 
@@ -118,9 +120,10 @@ These are real constraints, not missing features that were forgotten:
 1. **No macOS or Linux host.** A `.dmg` or `.deb` would have no Desktop Duplication and no NVENC.
    Macs and Linux machines work as *clients* of a Windows host.
 2. **iOS cannot install a PWA by itself.** Add to Home Screen is a user gesture in Safari. No
-   website can bypass it, and this one does not try. **There is no `.ipa` file.** An iPhone app
-   build needs Xcode on a Mac and an Apple signing certificate, so this release does not ship
-   one. The iPhone app is this site added to the Home Screen.
+   website can bypass it, and this one does not try. A signed `.ipa` also needs an Apple
+   Developer certificate that this project does not have. GitHub Actions builds an **unsigned**
+   `.ipa`; iOS refuses it until you sign it with your own Apple ID (Sideloadly, AltStore: seven
+   days, free) or your own certificate. The easiest iPhone path stays the Home Screen app.
 3. **Tailscale must be installed on the iPhone from the App Store** and signed in. The PC can
    install Tailscale automatically; iOS cannot.
 4. **A USB cable cannot pair an iPhone with the PC.** Safari has no access to the USB link. Use the
@@ -137,6 +140,20 @@ These are real constraints, not missing features that were forgotten:
     encoder with a new bitrate at most every 6 seconds. That is a short visual hiccup.
 
 Full detail: `docs/LIMITS.md`. Security model: `docs/SECURITY.md`. Deploy: `docs/DEPLOY.md`.
+
+## The iPhone app
+
+`ios/` holds a small WKWebView shell: one window, the site, and the app icon. It accepts the
+PC's self-signed certificate the way Safari does after its warning, because a web view has no
+warning page. Build it yourself, or let GitHub Actions do it:
+
+1. Open **Actions → Build IPA → Run workflow** on the repository.
+2. Download the `PCAnywhere-unsigned-ipa` artifact.
+3. Sign it with your Apple ID (Sideloadly or AltStore, seven days per sign) or your own
+   certificate, then install it.
+
+The workflow runs on a macOS runner, so it needs no Mac on your desk and no Apple account of
+its own. Unsigned means iOS will not open it until step 3.
 
 ### The usage counter
 
