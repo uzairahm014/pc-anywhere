@@ -99,9 +99,13 @@ export function ConnectView({
                   : 'Offline — is the PC awake?'}
             </div>
           </div>
-          <span className={`pill ${q.tone === 'ok' ? 'ok' : q.tone === 'warn' ? 'warn' : q.tone === 'bad' ? 'bad' : ''}`}>
-            {q.label}
-          </span>
+          {accessOff ? (
+            <span className="pill warn">Access off</span>
+          ) : (
+            <span className={`pill ${q.tone === 'ok' ? 'ok' : q.tone === 'warn' ? 'warn' : q.tone === 'bad' ? 'bad' : ''}`}>
+              {q.label}
+            </span>
+          )}
         </div>
 
         <div className="stats" style={{ marginTop: 14 }}>
