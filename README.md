@@ -1,5 +1,11 @@
 # PC ANYWHERE
 
+[![Live site](https://img.shields.io/badge/live-pcanywhere.vercel.app-2f7fe0)](https://pcanywhere.vercel.app)
+[![Release](https://img.shields.io/badge/release-1.0.0-3fb950)](https://pcanywhere.vercel.app/download)
+[![Platform](https://img.shields.io/badge/host-Windows%2011-0078D4)](#honest-limits)
+[![Tests](https://img.shields.io/badge/e2e%20tests-10%2F10%20passing-3fb950)](docs/TESTING.md)
+[![Cost](https://img.shields.io/badge/price-free%20%C2%B7%20self--hosted-ffb020)](#what-it-does)
+
 Remote desktop, game streaming and PC management for your own Windows machine, from any browser.
 No app store, no subscription, no third-party relay for the media path.
 
@@ -127,3 +133,11 @@ These are real constraints, not missing features that were forgotten:
     encoder with a new bitrate at most every 6 seconds. That is a short visual hiccup.
 
 Full detail: `docs/LIMITS.md`. Security model: `docs/SECURITY.md`. Deploy: `docs/DEPLOY.md`.
+
+---
+
+## Share it
+
+PC ANYWHERE has no ad budget. If it is useful to you, a star on this repo and a post in a forum is
+what brings the next user. Ready-to-paste text for Hacker News, Reddit, X and Product Hunt is in
+`docs/LAUNCH.md`.

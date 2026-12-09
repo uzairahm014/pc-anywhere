@@ -12,14 +12,71 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="PC ANYWHERE" />
     <meta name="format-detection" content="telephone=no" />
+    <title>PC ANYWHERE — your Windows PC on your phone, free and self-hosted</title>
     <meta
       name="description"
-      content="PC ANYWHERE streams your real Windows desktop and games to any browser, encrypted, with low latency."
+      content="Stream your real Windows 11 desktop and games to an iPhone, iPad or any browser with NVIDIA hardware encoding. Free, open source, self-hosted, no subscription and no third-party relay."
     />
+    <meta
+      name="keywords"
+      content="remote desktop, game streaming, self-hosted, Windows 11, iPhone, PWA, NVENC, WebRTC, Moonlight alternative, Parsec alternative, open source"
+    />
+    <meta name="author" content="PC ANYWHERE" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://pcanywhere.vercel.app/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PC ANYWHERE" />
+    <meta property="og:title" content="PC ANYWHERE — your Windows PC on your phone" />
+    <meta
+      property="og:description"
+      content="Real desktop and game streaming from your own Windows 11 PC to any browser. NVENC, WebRTC, free, open source, self-hosted."
+    />
+    <meta property="og:url" content="https://pcanywhere.vercel.app/" />
+    <meta property="og:image" content="https://pcanywhere.vercel.app/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PC ANYWHERE release page: Your PC. Everywhere." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PC ANYWHERE — your Windows PC on your phone" />
+    <meta
+      name="twitter:description"
+      content="Real desktop and game streaming from your own Windows 11 PC to any browser. NVENC, WebRTC, free, open source."
+    />
+    <meta name="twitter:image" content="https://pcanywhere.vercel.app/og.png" />
+
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <title>PC ANYWHERE</title>
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "PC ANYWHERE",
+        "applicationCategory": "UtilitiesApplication",
+        "applicationSubCategory": "Remote Desktop",
+        "operatingSystem": "Windows 11",
+        "url": "https://pcanywhere.vercel.app/",
+        "downloadUrl": "https://pcanywhere.vercel.app/download",
+        "softwareVersion": "1.0.0",
+        "fileSize": "28MB",
+        "inLanguage": "en",
+        "license": "https://github.com/uzairahm014/pc-anywhere",
+        "codeRepository": "https://github.com/uzairahm014/pc-anywhere",
+        "description": "Self-hosted remote desktop and game streaming from a Windows 11 PC to any browser, with NVIDIA NVENC encoding and WebRTC transport.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": [
+          "Desktop Duplication capture with NVENC H.264",
+          "WebRTC video with SRTP encryption",
+          "Mouse, keyboard, clipboard and audio",
+          "File manager, application launcher and PowerShell terminal",
+          "One-time pairing codes and per-device tokens",
+          "Works over Tailscale from any network"
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

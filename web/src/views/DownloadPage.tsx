@@ -1,4 +1,5 @@
 import { Icon, Logo } from '../components/Icon'
+import { ShareRow } from '../components/ShareRow'
 
 const RELEASES = [
   {
@@ -111,6 +112,15 @@ export function DownloadPage() {
       <div style={{ display: 'flex', gap: 10, marginTop: 20, flexWrap: 'wrap' }}>
         <a className="btn primary" href="/setup"><Icon name="info" /> Setup guide</a>
         <a className="btn" href="/">Pair a device</a>
+      </div>
+
+      <div className="hero-band">
+        <div style={{ fontWeight: 650, marginBottom: 6 }}>Help more people find it</div>
+        <div className="muted tiny" style={{ lineHeight: 1.7, marginBottom: 12 }}>
+          PC ANYWHERE is free and has no ad budget. A share, a star or a post in a forum does more than any
+          campaign. The source is public, so anyone can check the claims on this page.
+        </div>
+        <ShareRow />
       </div>
 
       <div className="muted tiny" style={{ marginTop: 26, lineHeight: 1.7 }}>

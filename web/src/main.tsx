@@ -10,6 +10,12 @@ root.render(
   </React.StrictMode>,
 )
 
+// Keep the canonical link and og:url correct for each route served by this single page.
+const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+if (canonical) canonical.href = `https://pcanywhere.vercel.app${location.pathname.replace(/\/+$/, '') || '/'}`
+const ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]')
+if (ogUrl) ogUrl.content = canonical?.href ?? location.href
+
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => undefined)

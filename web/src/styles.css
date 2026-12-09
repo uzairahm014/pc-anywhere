@@ -1096,6 +1096,16 @@ code {
   color: #ffe0ae;
 }
 
+.share-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.share-row .btn {
+  flex: 0 1 auto;
+}
+
 .qr-frame {
   background: #fff;
   border-radius: 18px;
