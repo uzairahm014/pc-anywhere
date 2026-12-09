@@ -78,7 +78,8 @@ export function LiveCounter({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <div className="muted tiny" style={{ lineHeight: 1.6, marginTop: 8 }}>
           One count per PC, so restarts and reinstalls do not add more. Downloads count once per visitor per day, plus
-          the real GitHub release counts. No names, accounts or PC details are collected.
+          the real GitHub release counts. No names, accounts or PC details are collected. These numbers are
+          best-effort: the free counter store is public, so anyone who reads the source can write to it directly.
         </div>
       )}
     </div>

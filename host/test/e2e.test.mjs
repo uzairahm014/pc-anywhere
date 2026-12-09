@@ -289,3 +289,24 @@ test('WebRTC answer connects and delivers media to a browser-like peer', async (
   await pc.close()
   assert.ok(packets > 10, `expected media packets over WebRTC, got ${packets}`)
 })
+
+test('remote access switches off and on again from a paired device', async () => {
+  const off = await request('POST', '/api/access', { token, body: { enabled: false } })
+  assert.equal(off.status, 200, off.text)
+  assert.equal(off.json.enabled, false)
+
+  const blocked = await request('GET', '/api/system', { token })
+  assert.equal(blocked.status, 423, 'a data route must refuse while access is off')
+
+  const streamBlocked = await request('POST', '/api/stream/offer', { token, body: { sdp: 'v=0' } })
+  assert.equal(streamBlocked.status, 423, 'a stream request must refuse while access is off')
+
+  const state = await request('GET', '/api/access', { token })
+  assert.equal(state.json.enabled, false, 'the switch itself answers while access is off')
+
+  const back = await request('POST', '/api/access', { token, body: { enabled: true } })
+  assert.equal(back.json.enabled, true)
+
+  const works = await request('GET', '/api/system', { token })
+  assert.equal(works.status, 200, works.text)
+})

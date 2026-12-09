@@ -67,6 +67,8 @@ export type Config = {
   autoStart: boolean
   firstRunComplete: boolean
   viewerUrl: string
+  /** Off means the host refuses every remote request until it is switched on again. */
+  access: { enabled: boolean }
 }
 
 export const DEFAULT_VIEWER = 'https://pcanywhere.vercel.app'
@@ -121,6 +123,7 @@ export function defaultConfig(): Config {
     autoStart: true,
     firstRunComplete: false,
     viewerUrl: DEFAULT_VIEWER,
+    access: { enabled: true },
   }
 }
 
@@ -144,6 +147,7 @@ export function loadConfig(): Config {
       stream: { ...base.stream, ...(raw.stream ?? {}) },
       security: { ...base.security, ...(raw.security ?? {}) },
       network: { ...base.network, ...(raw.network ?? {}) },
+      access: { ...base.access, ...(raw.access ?? {}) },
       devices: raw.devices ?? [],
     })
   } catch {

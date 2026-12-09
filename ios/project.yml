@@ -1,0 +1,36 @@
+# XcodeGen spec for the iPhone app. It wraps the PC ANYWHERE web client in a WKWebView,
+# so the phone gets an app icon and a full-screen window with no browser bars.
+# Build: xcodegen generate && xcodebuild ... (see .github/workflows/build-ipa.yml)
+name: PCAnywhere
+
+options:
+  bundleIdPrefix: app.pcanywhere
+  deploymentTarget:
+    iOS: "16.4"
+  createIntermediateGroups: true
+
+targets:
+  PCAnywhere:
+    type: application
+    platform: iOS
+    sources:
+      - path: PCAnywhere
+    info:
+      path: PCAnywhere/Info.plist
+    scheme:
+      testTargets: []
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.pcanywhere.client
+        PRODUCT_NAME: PCAnywhere
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        ENABLE_BITCODE: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        IPHONEOS_DEPLOYMENT_TARGET: "16.4"

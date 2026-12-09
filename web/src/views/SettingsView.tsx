@@ -17,6 +17,7 @@ export function SettingsView({ host }: { host: HostState }) {
   const [notice, setNotice] = useState<string | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<DeviceInfo | null>(null)
   const [powerTarget, setPowerTarget] = useState<string | null>(null)
+  const [access, setAccess] = useState(host.info?.access?.enabled ?? true)
   const [serveBusy, setServeBusy] = useState(false)
 
   const load = async () => {
@@ -64,6 +65,20 @@ export function SettingsView({ host }: { host: HostState }) {
       setNotice((err as Error).message)
     } finally {
       setServeBusy(false)
+    }
+  }
+
+  const toggleAccess = async () => {
+    const next = !access
+    try {
+      const result = await api<{ enabled: boolean }>(session, '/api/access', {
+        method: 'POST',
+        body: JSON.stringify({ enabled: next }),
+      })
+      setAccess(result.enabled)
+      setNotice(result.enabled ? 'Remote access is on' : 'Remote access is off until you switch it on here')
+    } catch (err) {
+      setNotice((err as Error).message)
     }
   }
 
@@ -178,6 +193,21 @@ export function SettingsView({ host }: { host: HostState }) {
 
       <div className="card">
         <h2>PC power</h2>
+        <div
+          style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}
+        >
+          <div className="grow">
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Remote access</div>
+            <div className="tiny muted">
+              {access
+                ? 'On. This phone and your other paired devices can reach the PC.'
+                : 'Off. The PC refuses every remote request until you switch it back on here.'}
+            </div>
+          </div>
+          <button className={`btn sm ${access ? '' : 'primary'}`} onClick={() => void toggleAccess()}>
+            {access ? 'Switch off' : 'Switch on'}
+          </button>
+        </div>
         <div className="btn-row">
           <button className="btn sm" onClick={() => setPowerTarget('lock')}><Icon name="lock" /> Lock</button>
           <button className="btn sm" onClick={() => setPowerTarget('sleep')}><Icon name="power" /> Sleep</button>
@@ -185,7 +215,8 @@ export function SettingsView({ host }: { host: HostState }) {
           <button className="btn sm danger" onClick={() => setPowerTarget('shutdown')}>Shut down</button>
         </div>
         <div className="tiny muted" style={{ marginTop: 10 }}>
-          Sleep ends remote access until you wake the PC locally.
+          Sleep and shut down end remote access until the PC is woken locally. A browser cannot wake a
+          PC that is off, so switch remote access off instead when you want to come back later.
         </div>
       </div>
 

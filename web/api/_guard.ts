@@ -46,6 +46,5 @@ export async function allow(key: string, limit: number): Promise<boolean> {
 
 export const LIMITS = {
   installsPerAddressPerDay: 3,
-  downloadsPerAddressPerDay: 3,
   downloadsPerHour: 400,
 }

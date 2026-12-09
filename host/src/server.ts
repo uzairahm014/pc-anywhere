@@ -181,6 +181,11 @@ export class Host {
           socket.destroy()
           return
         }
+        if (!this.cfg.access.enabled) {
+          socket.write('HTTP/1.1 423 Locked\r\n\r\n')
+          socket.destroy()
+          return
+        }
         if (!['/ws/control', '/ws/terminal', '/ws/stream'].includes(url.pathname)) {
           socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
           socket.destroy()
@@ -344,6 +349,7 @@ export class Host {
         online: true,
         viewerUrl: this.cfg.viewerUrl,
         devices: this.auth.devices().length,
+        access: { enabled: this.cfg.access.enabled },
         pairing: { active: this.auth.pairingActive(), expiresAt: this.cfg.pairing?.expiresAt ?? 0 },
         streamRunning: this.stream.running,
         stream: this.stream.stats(),
@@ -351,6 +357,12 @@ export class Host {
         tls: { mode: this.cfg.tls.mode, trusted: urls.some((u) => u.trusted), serve: this.serveEnabled },
         local: isLocal,
       })
+      return
+    }
+    // Switched off: no new pairing, and every other route below refuses. The switch itself
+    // stays open, so the phone that turned access off can turn it back on.
+    if (!this.cfg.access.enabled && url.pathname !== '/api/access') {
+      json(res, 423, { error: 'remote access is switched off on the PC', access: { enabled: false } })
       return
     }
     if (url.pathname === '/api/pair/claim' && method === 'POST') {
@@ -378,6 +390,19 @@ export class Host {
     // ---- everything below needs a device ----
     const authed = needAuth()
 
+    if (url.pathname === '/api/access') {
+      if (method === 'GET') {
+        json(res, 200, { enabled: this.cfg.access.enabled })
+        return
+      }
+      if (method === 'POST') {
+        const p = body as { enabled?: boolean }
+        if (typeof p.enabled !== 'boolean') throw new Error('enabled must be true or false')
+        const enabled = await this.setAccess(p.enabled, authed)
+        json(res, 200, { enabled })
+        return
+      }
+    }
     if (url.pathname === '/api/pair/new' && method === 'POST') {
       const pairing = this.auth.newPairingCode()
       const urls = await this.addresses()
@@ -713,6 +738,29 @@ export class Host {
     this.cfg.stream.monitor = this.stream.options.monitor
     this.cfg.stream.audio = this.stream.options.audio
     saveConfig(this.cfg)
+  }
+
+  /** The on/off switch for remote access. Off stops the stream and closes every viewer. */
+  private async setAccess(enabled: boolean, device: Device): Promise<boolean> {
+    this.cfg.access.enabled = enabled
+    saveConfig(this.cfg)
+    this.auth.audit({ event: enabled ? 'access.on' : 'access.off', deviceId: device.id, deviceName: device.name })
+    if (!enabled) {
+      for (const ws of [...this.controlClients, ...this.fallbackClients]) {
+        try {
+          ws.close()
+        } catch {
+          /* ignore */
+        }
+      }
+      this.controlClients.clear()
+      this.fallbackClients.clear()
+      for (const peer of this.peers) await peer.close()
+      this.peers.clear()
+      await this.stream.stop()
+    }
+    this.log.info(`remote access ${enabled ? 'on' : 'off'} (${device.name})`)
+    return this.cfg.access.enabled
   }
 
   private async power(action: string): Promise<{ ok: boolean }> {

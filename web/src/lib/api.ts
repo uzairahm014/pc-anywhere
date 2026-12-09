@@ -81,6 +81,7 @@ export type InfoResponse = {
   urls: string[]
   tls: { mode: string; trusted: boolean; serve: boolean }
   local: boolean
+  access?: { enabled: boolean }
 }
 
 export type StreamStats = {

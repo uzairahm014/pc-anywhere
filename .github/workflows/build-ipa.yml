@@ -1,0 +1,72 @@
+# Builds an unsigned iPhone app (.ipa) on a macOS runner.
+#
+# Unsigned means iOS refuses it until you sign it yourself: Sideloadly or AltStore with your
+# Apple ID (7 days, free), or your own Apple Developer certificate. This workflow has no
+# certificate and no Apple account, and it never asks for one.
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  ipa:
+    name: Unsigned .ipa
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the macOS and Xcode version
+        run: xcodebuild -version && sw_vers
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build for the device without signing
+        working-directory: ios
+        run: |
+          xcodebuild build \
+            -project PCAnywhere.xcodeproj \
+            -scheme PCAnywhere \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Check that the app was built
+        working-directory: ios
+        run: |
+          APP="build/Build/Products/Release-iphoneos/PCAnywhere.app"
+          test -d "$APP" || { echo "::error::no app was built"; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          lipo -info "$APP/PCAnywhere"
+
+      - name: Pack the .ipa
+        run: |
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/PCAnywhere.app build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../PCAnywhere-unsigned.ipa Payload
+          cd ..
+          ls -l PCAnywhere-unsigned.ipa
+          shasum -a 256 PCAnywhere-unsigned.ipa | tee PCAnywhere-unsigned.ipa.sha256
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCAnywhere-unsigned-ipa
+          path: |
+            build/PCAnywhere-unsigned.ipa
+            build/PCAnywhere-unsigned.ipa.sha256
+          if-no-files-found: error

@@ -155,6 +155,10 @@ The site shows two real numbers on the home page and on the release page: **PCs 
   per hour, and a request without a valid install id is refused. Addresses are salted and hashed
   into the bucket name and are never stored in clear text.
 - Nothing is seeded or estimated. If the counter store cannot be reached, the page says so.
+- **The numbers are best-effort.** The free counter store (`abacus.jasoncameron.dev`) is public and
+  needs no account, so anyone who reads this repository can write to it directly. The limits above
+  stop a casual script and a single visitor, not a determined person. Treat the number as a signal,
+  not as proof.
 - Check the endpoints against a scratch namespace without touching the live numbers:
   `cd web && node scripts/check-counters.mjs`.
 
