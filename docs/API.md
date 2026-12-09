@@ -25,6 +25,7 @@ invalid token is always rejected.
 | POST | `/api/devices/revoke-all` | revoke everything |
 | GET | `/api/audit` | last 120 audit entries |
 | GET | `/api/system` | CPU, memory, GPU, monitors, encoders |
+| GET/POST | `/api/access` | body `{ enabled }` → `{ enabled }`. The remote access switch. While it is off every other route answers 423; this one and `/api/info` keep answering |
 | GET | `/api/net` | Tailscale state, addresses, serve status |
 | POST | `/api/net/tailscale-serve` | run `tailscale serve` for HTTPS on 443 |
 | GET/PATCH | `/api/config` | read or update stream, security and TLS settings |

@@ -19,9 +19,13 @@ Last run on this machine (Windows 11 26300, Ryzen 9 9950X3D, RTX 5070 Ti, driver
 | console targets report real availability instead of fake buttons | detected launchers, honest flags | PASS |
 | NVENC pipeline produces RTP packets and parameter sets | `h264_nvenc` running, SPS/PPS captured, packets flowing | PASS |
 | WebRTC answer connects and delivers media to a browser-like peer | full offer/answer, DTLS connected, media received | PASS |
+| remote access switches off and on again from a paired device | data and stream routes answer 423 while it is off, the switch keeps answering, and on restores access | PASS |
+| the install fingerprint is stable, opaque and 24 hex characters | same input gives the same hash, the hash does not contain the input | PASS |
+| a reinstall keeps the same fingerprint on this PC | two different config ids give one fingerprint, so the counter moves once | PASS |
 
-Ten of ten passed. The WebRTC test asserts more than 10 media packets arrive over an established
-peer connection; the run reported thousands.
+Thirteen of thirteen passed (`node --test test/*.test.mjs`: eleven end-to-end tests against a live
+host, two fingerprint tests). The WebRTC test asserts more than 10 media packets arrive over an
+established peer connection; the run reported thousands.
 
 ## Manual checks performed
 
@@ -37,10 +41,11 @@ peer connection; the run reported thousands.
 | Installer payload | `install.ps1 -InstallDir <temp> -SkipSystem -SkipSetup -NoLaunch -Quiet` | Both binaries copied, shortcuts created, installed `PCAnywhere.exe` served `/health` |
 | Uninstaller | `uninstall.ps1 -InstallDir <temp>` | Install folder and its shortcuts removed, another product's shortcuts untouched |
 | ZIP extraction | `extractZip` on a `Compress-Archive` archive with a nested folder | 2 entries listed, both files byte-correct after extraction |
-| Release downloads | `GET /downloads/PC-Anywhere-1.0.0-Setup.exe` from the built site | 200, 28,184,576 bytes, checksum matches `SHA256SUMS.txt` |
-| PWA build | `npm run build` | Typecheck clean, 222 KB JS (69 KB gzip), downloads copied |
+| Release downloads | `GET /downloads/PC-Anywhere-1.0.0-Setup.exe` from the built site | 200, 28,192,768 bytes, checksum matches `SHA256SUMS.txt` |
+| iPhone app | GitHub Actions run `48393207428` on `macos-15` | unsigned `.ipa` produced, 239,190 bytes, arm64 binary, no `_CodeSignature` |
+| PWA build | `npm run build` | Typecheck clean, 227 KB JS (71 KB gzip), downloads copied |
 | Host build | `npm run build` | Typecheck clean |
-| Single-file host | `@yao-pkg/pkg` → `PCAnywhere.exe` | 69 MB executable produced |
+| Single-file host | `@yao-pkg/pkg` → `PCAnywhere.exe` | 66 MB executable produced |
 
 ## Not tested here
 
@@ -63,7 +68,7 @@ than claimed:
 ```bash
 cd pcanywhere/host
 npm run build
-node --test test/e2e.test.mjs
+node --test test/*.test.mjs
 ```
 
 For a quick manual smoke test:

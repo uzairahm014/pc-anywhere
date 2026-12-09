@@ -17,6 +17,7 @@ export function ConnectView({
   onTab: (tab: TabId) => void
 }) {
   const [pairOpen, setPairOpen] = useState(false)
+  const [turnOnBusy, setTurnOnBusy] = useState(false)
 
   if (!host.session) {
     return (
@@ -63,6 +64,21 @@ export function ConnectView({
     )
   }
 
+  // The host is up but refuses this phone: say so, and offer the one action that fixes it.
+  const accessOff = host.info?.access?.enabled === false
+  const turnOn = async () => {
+    if (!host.session) return
+    setTurnOnBusy(true)
+    try {
+      await api(host.session, '/api/access', { method: 'POST', body: JSON.stringify({ enabled: true }) })
+      await host.refresh()
+    } catch {
+      /* the banner stays and says it again on the next refresh */
+    } finally {
+      setTurnOnBusy(false)
+    }
+  }
+
   const system = host.system
   const stream = host.info?.stream
   const fits = stream ? `${stream.width} × ${stream.height}` : '—'
@@ -80,13 +96,32 @@ export function ConnectView({
 
   return (
     <div className="fade-up">
+      {accessOff && (
+        <div className="card" style={{ borderColor: 'rgba(255, 176, 32, 0.55)' }}>
+          <div className="status-line">
+            <span className="dot warn" /> Remote access is switched off
+          </div>
+          <p className="muted" style={{ fontSize: 13.5, margin: '10px 0 12px', lineHeight: 1.65 }}>
+            The PC is awake and the host is running. It refuses every request from this phone until remote
+            access is switched back on. Nothing is broken: this is the on/off switch in Settings.
+          </p>
+          <button className="btn primary block" onClick={() => void turnOn()} disabled={turnOnBusy}>
+            <Icon name="power" /> {turnOnBusy ? 'Switching on…' : 'Switch remote access on'}
+          </button>
+        </div>
+      )}
+
       <div className="card hero">
         <div className="card-head">
           <div>
             <div style={{ fontSize: 19, fontWeight: 720, letterSpacing: -0.4 }}>{host.info?.hostName ?? 'Your PC'}</div>
             <div className="status-line" style={{ marginTop: 4 }}>
-              <span className={`dot ${host.online ? 'ok live' : 'bad'}`} />
-              {host.online ? 'Online and ready' : 'Offline — is the PC awake?'}
+              <span className={`dot ${accessOff ? 'warn' : host.online ? 'ok live' : 'bad'}`} />
+              {accessOff
+                ? 'Running, but remote access is off'
+                : host.online
+                  ? 'Online and ready'
+                  : 'Offline — is the PC awake?'}
             </div>
           </div>
           <span className={`pill ${q.tone === 'ok' ? 'ok' : q.tone === 'warn' ? 'warn' : q.tone === 'bad' ? 'bad' : ''}`}>
@@ -113,11 +148,11 @@ export function ConnectView({
           </div>
         </div>
 
-        <button className="btn primary block" style={{ marginTop: 14 }} onClick={() => onOpen('desktop')} disabled={!host.online}>
+        <button className="btn primary block" style={{ marginTop: 14 }} onClick={() => onOpen('desktop')} disabled={!host.online || accessOff}>
           <Icon name="bolt" /> Connect now
         </button>
         <div className="btn-row" style={{ marginTop: 8 }}>
-          <button className="btn" style={{ flex: 1 }} onClick={() => onOpen('gaming')} disabled={!host.online}>
+          <button className="btn" style={{ flex: 1 }} onClick={() => onOpen('gaming')} disabled={!host.online || accessOff}>
             <Icon name="gamepad" /> Gaming
           </button>
           <button className="btn ghost" style={{ flex: 1 }} onClick={() => setPairOpen(true)}>

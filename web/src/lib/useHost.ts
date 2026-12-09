@@ -24,16 +24,18 @@ export function useHost(): HostState {
     const current = loadSession()
     if (!current) return
     const started = performance.now()
+    // /api/info answers even while remote access is switched off, so the screen can say why
+    // every other request is refused instead of showing an offline host.
     try {
-      // A cheap request measures round-trip time; the heavy calls run in parallel.
-      const [, i, s] = await Promise.all([
-        api<{ ok: boolean }>(current, '/health'),
-        api<InfoResponse>(current, '/api/info'),
-        api<SystemInfo>(current, '/api/system'),
-      ])
+      const i = await api<InfoResponse>(current, '/api/info')
       setInfo(i)
-      setSystem(s)
       setLatency(Math.round(performance.now() - started))
+    } catch (err) {
+      setError((err as Error).message)
+      return
+    }
+    try {
+      setSystem(await api<SystemInfo>(current, '/api/system'))
       setError(null)
     } catch (err) {
       setError((err as Error).message)

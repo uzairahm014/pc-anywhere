@@ -197,14 +197,18 @@ export function SettingsView({ host }: { host: HostState }) {
           style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}
         >
           <div className="grow">
-            <div style={{ fontWeight: 600, fontSize: 14 }}>Remote access</div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Allow remote access</div>
             <div className="tiny muted">
               {access
                 ? 'On. This phone and your other paired devices can reach the PC.'
                 : 'Off. The PC refuses every remote request until you switch it back on here.'}
             </div>
           </div>
-          <button className={`btn sm ${access ? '' : 'primary'}`} onClick={() => void toggleAccess()}>
+          <button
+            className={`btn sm ${access ? '' : 'primary'}`}
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            onClick={() => void toggleAccess()}
+          >
             {access ? 'Switch off' : 'Switch on'}
           </button>
         </div>

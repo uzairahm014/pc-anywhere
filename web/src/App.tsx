@@ -102,9 +102,11 @@ function MainApp() {
           </h1>
           <div className="sub">
             {host.session
-              ? host.error
-                ? `Offline · ${host.error}`
-                : `${host.online ? 'Online' : 'Connecting'}${host.latency ? ` · ${host.latency} ms` : ''} · ${host.system?.gpu?.name ?? 'PC ANYWHERE'}`
+              ? host.info?.access?.enabled === false
+                ? 'Remote access is off · switch it on in Connect'
+                : host.error
+                  ? `Offline · ${host.error}`
+                  : `${host.online ? 'Online' : 'Connecting'}${host.latency ? ` · ${host.latency} ms` : ''} · ${host.system?.gpu?.name ?? 'PC ANYWHERE'}`
               : 'Not paired with a PC yet'}
           </div>
         </div>

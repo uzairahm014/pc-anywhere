@@ -3,7 +3,7 @@
 [![Live site](https://img.shields.io/badge/live-pcanywhere.vercel.app-2f7fe0)](https://pcanywhere.vercel.app)
 [![Release](https://img.shields.io/badge/release-1.0.0-3fb950)](https://pcanywhere.vercel.app/download)
 [![Platform](https://img.shields.io/badge/host-Windows%2011-0078D4)](#honest-limits)
-[![Tests](https://img.shields.io/badge/e2e%20tests-10%2F10%20passing-3fb950)](docs/TESTING.md)
+[![Tests](https://img.shields.io/badge/tests-13%2F13%20passing-3fb950)](docs/TESTING.md)
 [![Downloads](https://img.shields.io/github/downloads/uzairahm014/pc-anywhere/total?label=downloads)](https://github.com/uzairahm014/pc-anywhere/releases)
 [![Stars](https://img.shields.io/github/stars/uzairahm014/pc-anywhere?label=stars)](https://github.com/uzairahm014/pc-anywhere/stargazers)
 [![Cost](https://img.shields.io/badge/price-free%20%C2%B7%20self--hosted-ffb020)](#what-it-does)

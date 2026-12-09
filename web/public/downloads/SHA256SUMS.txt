@@ -1,4 +1,4 @@
 455b2bb5e1e876b26f9efd919903f305e1b75588a5244b9b4592ad69fb334c9b  PC-Anywhere-1.0.0-Setup.exe
 1d37d91ab5e288d8901c075144d12d8b0c5c6cdb59ed3aac08a87b4cbe5987a9  PC-Anywhere-1.0.0-windows-x64.zip
-0340708cfe684761660b4ab571aaa7fb3baa745449748e1500bfa280670e4b48  PC-Anywhere-1.0.0-release.zip
+ea19684ff02e1350a8d529fec1f42cc51552401430d33e9b3f0f8c1b27df2cf9  PC-Anywhere-1.0.0-release.zip
 141cf198aef0325f10ea4aec31b779b9b0de9e0f65847d6a84c6e2dc5a5bc96c  PCAnywhere-unsigned.ipa
