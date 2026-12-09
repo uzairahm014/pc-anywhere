@@ -118,7 +118,9 @@ These are real constraints, not missing features that were forgotten:
 1. **No macOS or Linux host.** A `.dmg` or `.deb` would have no Desktop Duplication and no NVENC.
    Macs and Linux machines work as *clients* of a Windows host.
 2. **iOS cannot install a PWA by itself.** Add to Home Screen is a user gesture in Safari. No
-   website can bypass it, and this one does not try.
+   website can bypass it, and this one does not try. **There is no `.ipa` file.** An iPhone app
+   build needs Xcode on a Mac and an Apple signing certificate, so this release does not ship
+   one. The iPhone app is this site added to the Home Screen.
 3. **Tailscale must be installed on the iPhone from the App Store** and signed in. The PC can
    install Tailscale automatically; iOS cannot.
 4. **A USB cable cannot pair an iPhone with the PC.** Safari has no access to the USB link. Use the
@@ -141,13 +143,20 @@ Full detail: `docs/LIMITS.md`. Security model: `docs/SECURITY.md`. Deploy: `docs
 The site shows two real numbers on the home page and on the release page: **PCs running it** and
 **downloads**.
 
-- A host sends one short POST to `/api/installs` on its first start and then never again. The body
-  holds the app version only. No name, no IP check, no PC details. Set `PCA_TELEMETRY=off` to stop
-  it. The `install-reported` file in the data folder records that the ping was sent; delete it to
-  send it again.
-- A download counts when someone uses a download link on the site, and from the real asset counts
-  on the GitHub release.
+- A host sends one short POST to `/api/installs` on its first start. The body holds the app
+  version, the platform name and a salted hash of the Windows machine id. That hash is the key:
+  a restart, a second copy or a reinstall of the app keeps the same hash, so the number moves
+  once per PC. The hash cannot be turned back into the machine id, and no name, PC name, address
+  or file is sent. Set `PCA_TELEMETRY=off` to stop it.
+- A download counts when someone uses a download link on the site (one per visitor per day), and
+  from the real asset counts on the GitHub release.
+- Abuse protection, so the numbers stay worth reading: one install per PC, at most three new PCs
+  per address per day, one download count per visitor per day, a ceiling of 400 download counts
+  per hour, and a request without a valid install id is refused. Addresses are salted and hashed
+  into the bucket name and are never stored in clear text.
 - Nothing is seeded or estimated. If the counter store cannot be reached, the page says so.
+- Check the endpoints against a scratch namespace without touching the live numbers:
+  `cd web && node scripts/check-counters.mjs`.
 
 ---
 

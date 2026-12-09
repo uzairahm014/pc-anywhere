@@ -6,7 +6,11 @@
  */
 
 const BASE = 'https://abacus.jasoncameron.dev'
-const NAMESPACE = 'pcanywhere-app'
+/**
+ * v2 is a fresh namespace for the deduplicated counters. The v1 numbers came from
+ * unauthenticated clicks during testing and are not repeated here.
+ */
+const NAMESPACE = process.env.PCA_COUNTER_NS ?? 'pcanywhere-usage-v2'
 const REPO = 'uzairahm014/pc-anywhere'
 
 async function read(path: string): Promise<unknown | null> {
@@ -19,7 +23,11 @@ async function read(path: string): Promise<unknown | null> {
   }
 }
 
-/** Add one to a counter and return the new value, or null if the store is down. */
+/**
+ * Add one to a counter and return the new value, or null if the store is down.
+ * Calling it on a key that was never used returns 1, which is how the guard spots a
+ * first-time install or a first download from one visitor.
+ */
 export async function hit(key: string): Promise<number | null> {
   const body = (await read(`/hit/${NAMESPACE}/${key}`)) as { value?: number } | null
   return typeof body?.value === 'number' ? body.value : null

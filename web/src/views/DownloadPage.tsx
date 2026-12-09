@@ -97,6 +97,10 @@ export function DownloadPage() {
             <div className="grow">
               <div className="title">iPhone, iPad, Mac, Android · client</div>
               <div className="meta">Open this site, pair once, add to Home Screen. No App Store app is needed.</div>
+              <div className="meta" style={{ marginTop: 6, color: 'var(--warn)' }}>
+                There is no .ipa file. An iPhone app build needs Xcode on a Mac and an Apple signing certificate, so
+                this release does not ship one. The iPhone app is this site added to the Home Screen.
+              </div>
             </div>
           </div>
           <div className="list-row">

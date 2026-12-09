@@ -16,6 +16,7 @@ import { findFfmpeg } from './ffmpeg.js'
 import { reachableAddresses, tailscaleStatus } from './network.js'
 import { Setup } from './setup.js'
 import { qrTerminal, pairLink } from './qr.js'
+import { installFingerprint } from './identity.js'
 
 const VERSION = '1.0.0'
 const isPkg = typeof (process as unknown as { pkg?: unknown }).pkg !== 'undefined'
@@ -45,8 +46,10 @@ function banner(hostName: string): void {
 }
 
 /**
- * One anonymous launch count per install, so the site can show real usage. The request
- * carries only the app version. Nothing about the PC, the user or the network is sent.
+ * One count per PC, so the site can show real usage. The request carries the app version,
+ * the platform name and a salted hash of the Windows machine id. The hash makes a repeat
+ * start, a second copy or a reinstall count once, and it cannot be turned back into the
+ * machine id. No name, PC name, address or file is sent.
  * Set PCA_TELEMETRY=off to stop it, and the host never contacts the site again.
  *
  * The marker is a file, not a config field: the server rewrites config.json during a
@@ -60,7 +63,7 @@ async function reportInstall(cfg: Config): Promise<void> {
     const res = await fetch(`${cfg.viewerUrl}/api/installs`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ version: VERSION, platform: process.platform }),
+      body: JSON.stringify({ version: VERSION, platform: process.platform, id: installFingerprint(cfg.installId) }),
       signal: AbortSignal.timeout(5000),
     })
     if (res.ok) fs.writeFileSync(marker, new Date().toISOString(), 'utf8')

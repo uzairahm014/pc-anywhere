@@ -77,8 +77,8 @@ export function LiveCounter({ compact = false }: { compact?: boolean }) {
 
       {!compact && (
         <div className="muted tiny" style={{ lineHeight: 1.6, marginTop: 8 }}>
-          Counted when a host starts for the first time, and when a download link is used here or on GitHub. No
-          names, accounts or PC details are collected.
+          One count per PC, so restarts and reinstalls do not add more. Downloads count once per visitor per day, plus
+          the real GitHub release counts. No names, accounts or PC details are collected.
         </div>
       )}
     </div>
