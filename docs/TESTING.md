@@ -26,17 +26,32 @@ Last run on this machine (Windows 11 26300, Ryzen 9 9950X3D, RTX 5070 Ti, driver
 | opening on the PC refuses anything that is not a web link or a real file | empty target, `javascript:`, `file:` and a missing file all answer 400 | PASS |
 | media and volume keys reach the PC, and a made-up key is refused | the helper sends real key presses, an unknown key answers 400 | PASS |
 | recent files finds a file that was just sent to the PC | newest first, the limit holds, the new file is listed with its size | PASS |
-| remote access switches off and on again from a paired device | data, screen, clipboard, send, open and stream routes answer 423 while it is off, the switch keeps answering, and on restores access | PASS |
+| two screen taps share one capture instead of starting a second ffmpeg | three requests at the same moment all answer with the same picture, so the host runs one capture | PASS |
+| a tap for another display never gets the first display picture | each display has its own capture slot, so a second display starts its own capture; on a one-display PC a higher number falls back to that display and still shares one capture | PASS |
+| PC tools report the real machine and refuse bad input | real host name, addresses and processes; unknown key, empty text, click without a point, empty Recycle Bin without confirm and an unknown power action all answer 400 | PASS |
+| a note from the phone lands on the PC and the search finds it | the file is written in Documents, search returns it, a one-letter search is refused | PASS |
+| the PC makes a real ZIP of a folder | `Compress-Archive` writes a ZIP, its size matches the file on disk | PASS |
+| remote access switches off and on again from a paired device | data, screen, clipboard, send, open, media, recent, PC facts, key and power routes answer 423 while it is off, the switch keeps answering, and on restores access | PASS |
 | the install fingerprint is stable, opaque and 24 hex characters | same input gives the same hash, the hash does not contain the input | PASS |
 | a reinstall keeps the same fingerprint on this PC | two different config ids give one fingerprint, so the counter moves once | PASS |
 
-Twenty of twenty passed (`node --test test/*.test.mjs`: eighteen end-to-end tests against a live
-host, two fingerprint tests). The media test presses mute twice, so the PC volume ends where it
+Twenty-five of twenty-five passed (`node --test test/*.test.mjs`: twenty-three end-to-end tests against
+a live host, two fingerprint tests). The media test presses mute twice, so the PC volume ends where it
 started. The WebRTC test asserts more than 10 media packets arrive over an
 established peer connection; the run reported thousands. The screen test decodes the returned data
 URL and checks the JPEG start and end markers. The clipboard test saves the old PC clipboard text
 and writes it back when it is done. `/api/open` is tested for its refusals only: the passing path
-would open a browser window on the PC of whoever runs the suite.
+would open a browser window on the PC of whoever runs the suite. The key and click routes are tested
+for their refusals only: a passing press would act on the window that has focus on the PC of whoever
+runs the suite.
+
+## Browser checks at iPhone width
+
+| Check | How | Result |
+| --- | --- | --- |
+| New cards fit 430 px | Chromium viewport 430×932 on the dev server, paired to a live host | Every card fits, `scrollWidth` equals `innerWidth`, no sideways scroll |
+| Live starts one capture at a time | `fetch` wrapped in the page, Live on, six taps on Take a picture | `max` in flight 1, two captures in total, no ffmpeg left behind |
+| Live pauses on a hidden tab | `document.hidden` forced true, then false | Note says paused, no new capture; going visible captures again at once |
 
 ## Manual checks performed
 

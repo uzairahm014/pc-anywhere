@@ -3,7 +3,7 @@
 [![Live site](https://img.shields.io/badge/live-pcanywhere.vercel.app-2f7fe0)](https://pcanywhere.vercel.app)
 [![Release](https://img.shields.io/badge/release-1.0.0-3fb950)](https://pcanywhere.vercel.app/download)
 [![Platform](https://img.shields.io/badge/host-Windows%2011-0078D4)](#honest-limits)
-[![Tests](https://img.shields.io/badge/tests-20%2F20%20passing-3fb950)](docs/TESTING.md)
+[![Tests](https://img.shields.io/badge/tests-25%2F25%20passing-3fb950)](docs/TESTING.md)
 [![Downloads](https://img.shields.io/github/downloads/uzairahm014/pc-anywhere/total?label=downloads)](https://github.com/uzairahm014/pc-anywhere/releases)
 [![Stars](https://img.shields.io/github/stars/uzairahm014/pc-anywhere?label=stars)](https://github.com/uzairahm014/pc-anywhere/stargazers)
 [![Cost](https://img.shields.io/badge/price-free%20%C2%B7%20self--hosted-ffb020)](#what-it-does)
@@ -78,7 +78,20 @@ Built artifacts on this machine:
 | Send from the phone | Photos and files from the iPhone land in `Downloads\PC ANYWHERE` | Real, bytes verified |
 | Open on the PC | Paste a link, and the PC browser opens it: no shell, only http or https and real files | Real, refusals covered by a test |
 | Sound and media keys | Volume up, volume down, mute, play or pause, next and back, sent as real key presses | Real, covered by a test |
-| Live peek | A new screen picture every 2.5 s while the card is open, about 130 KB each | Real, no stream needed |
+| Live peek | A new screen picture every 2.5 s while the card is open, about 130 KB each. One capture at a time, and it pauses while the tab is hidden | Real, checked in the browser at 430 px; no second ffmpeg started |
+| Tap to click | Tap the screen picture and the PC gets a real left or right click at that point | Real, covered by a test for the refusals |
+| Typing and keys | Any text, plus 25 shortcuts (Enter, Esc, Tab, Alt+Tab, Win+D, Ctrl+S, arrows, F5, PrintScreen…) and scroll up or down | Real key presses through the helper |
+| Windows | The open windows on the PC: tap one to bring it to the front, or close it | Real |
+| PC facts | Wi-Fi name, network addresses, battery, printers, uptime, memory and the busiest apps | Real, read from Windows |
+| Search | Find a file by name in Desktop, Downloads, Documents, Pictures, Videos and Music | Real, breadth first, 30 results |
+| Speak and message | The Windows voice says your text, or a message box appears on the PC | Real |
+| Notes | Text from the phone saved in `Documents\\PC ANYWHERE` | Real, covered by a test |
+| Links on the PC | The PC downloads a link into `Downloads\\PC ANYWHERE` | Real |
+| ZIP | Zip a file or folder on the PC, next to the original | Real, covered by a test |
+| Print | Send a file to the default printer of the PC | Real |
+| Brightness | Set the panel brightness on a laptop; a desktop says it cannot | Real, the real error is shown |
+| Wallpaper | A photo from the phone becomes the PC wallpaper | Real, through the helper |
+| Recycle Bin | Empty it from the phone, after a confirm | Real |
 | Newest files | The newest files in Desktop, Downloads, Documents and Pictures, one tap to the phone | Real |
 | Multiple displays | Monitors enumerated, one selected per stream | Real |
 | File manager | Browse, upload, download, rename, copy, move, delete, ZIP extract | Real |
@@ -88,7 +101,7 @@ Built artifacts on this machine:
 | Remote access | Tailscale (free) or LAN, optional `tailscale serve` HTTPS | Real |
 | Pairing | One-time 8-character code, per-device tokens, revocation, audit log | Real |
 | Remote access switch | On or off from the phone. Off stops the encoder, closes every viewer and answers 423 until the phone switches it back on | Real, covered by an e2e test |
-| PC power | Lock, sleep, restart, shut down from the phone | Real. A browser cannot wake a PC that is off |
+| PC power | Lock, sleep, hibernate, log off, restart, shut down, screen off, shut down in 30 or 60 minutes, cancel a timed shutdown | Real. A browser cannot wake a PC that is off |
 
 ---
 

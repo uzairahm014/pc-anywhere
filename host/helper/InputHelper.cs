@@ -359,6 +359,39 @@ static class Server
                 Process p = Process.Start(psi);
                 return Json.Ok(id, "{\"pid\":" + (p != null ? p.Id : 0) + "}");
             }
+            case "clickpx":
+            {
+                int x = Json.Int(msg, "x", 0);
+                int y = Json.Int(msg, "y", 0);
+                string button = Json.Str(msg, "button") ?? "left";
+                string action = Json.Str(msg, "action") ?? "click";
+                Native.SetCursorPos(x, y);
+                Native.Button(button, action);
+                return Json.Ok(id, "{\"x\":" + x + ",\"y\":" + y + "}");
+            }
+            case "wallpaper":
+            {
+                string path = Json.Str(msg, "path");
+                if (string.IsNullOrEmpty(path)) return Json.Err(id, "path required");
+                bool ok = Native.SetWallpaper(path);
+                return Json.Ok(id, "{\"ok\":" + (ok ? "true" : "false") + "}");
+            }
+            case "message":
+            {
+                string text = Json.Str(msg, "text") ?? "";
+                Native.Message(text);
+                return Json.Ok(id, "{}");
+            }
+            case "monitorOff":
+                Native.MonitorOff();
+                return Json.Ok(id, "{}");
+            case "focus":
+            {
+                int pid = Json.Int(msg, "pid", 0);
+                if (pid <= 0) return Json.Err(id, "pid required");
+                bool ok = Native.FocusProcess(pid);
+                return Json.Ok(id, "{\"ok\":" + (ok ? "true" : "false") + "}");
+            }
             case "cursor":
             {
                 Native.POINT pt;
@@ -665,6 +698,57 @@ static class Native
             Thread.Sleep(20);
         }
         return false;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint uiAction, uint uiParam, string pvParam, uint fWinIni);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    public static bool SetWallpaper(string path)
+    {
+        // SPI_SETDESKWALLPAPER, written to the user profile and broadcast to open windows.
+        return SystemParametersInfo(0x0014, 0, path, 0x01 | 0x02);
+    }
+
+    public static void Message(string text)
+    {
+        // A message box must not block the helper, so it lives on its own thread.
+        string body = text ?? "";
+        Thread th = new Thread(delegate() { MessageBoxW(IntPtr.Zero, body, "PC ANYWHERE", 0x40); });
+        th.IsBackground = true;
+        th.Start();
+    }
+
+    public static void MonitorOff()
+    {
+        // WM_SYSCOMMAND / SC_MONITORPOWER with 2 turns the display off until the next input.
+        SendMessage(new IntPtr(0xffff), 0x0112, new IntPtr(0xF170), new IntPtr(2));
+    }
+
+    public static bool FocusProcess(int pid)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindowsProc cb = delegate(IntPtr h, IntPtr l)
+        {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner == (uint)pid && IsWindowVisible(h))
+            {
+                found = h;
+                return false;
+            }
+            return true;
+        };
+        EnumWindows(cb, IntPtr.Zero);
+        if (found == IntPtr.Zero) return false;
+        ShowWindow(found, 9); // SW_RESTORE
+        return SetForegroundWindow(found);
     }
 
     [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint dwFlags, bool fInherit, uint dwDesiredAccess);

@@ -3,6 +3,7 @@ import { Icon, Logo } from '../components/Icon'
 import { AccessOff, isAccessOff } from '../components/AccessOff'
 import { Sheet } from '../components/Sheet'
 import { LiveCounter } from '../components/LiveCounter'
+import { PcTools } from '../components/PcTools'
 import { api, saveSession, type FileEntry, type Session } from '../lib/api'
 import { bytes, quality, relativeTime } from '../lib/format'
 import type { HostState } from '../lib/useHost'
@@ -141,6 +142,7 @@ export function ConnectView({
       </div>
 
       {!accessOff && <QuickTools session={host.session} monitor={host.system?.monitors[0]?.index ?? 0} />}
+      {!accessOff && <PcTools session={host.session} monitor={host.system?.monitors[0]?.index ?? 0} />}
 
       <div className="card">
         <h2>Machine</h2>
@@ -212,13 +214,21 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
   const [sendNote, setSendNote] = useState<string | null>(null)
   const [sendBusy, setSendBusy] = useState(false)
   const [live, setLive] = useState(false)
+  const [livePaused, setLivePaused] = useState(false)
+  const [rightClick, setRightClick] = useState(false)
+  const [clickNote, setClickNote] = useState<string | null>(null)
   const [mediaBusy, setMediaBusy] = useState<string | null>(null)
   const [mediaNote, setMediaNote] = useState<string | null>(null)
   const [recent, setRecent] = useState<FileEntry[] | null>(null)
   const [recentNote, setRecentNote] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
+  // One capture at a time. A new tap waits for the picture in flight instead of
+  // starting a second ffmpeg process on the PC.
+  const shotBusyRef = useRef(false)
   const takeShot = async () => {
+    if (shotBusyRef.current) return
+    shotBusyRef.current = true
     setShotBusy(true)
     setShotError(null)
     try {
@@ -226,7 +236,24 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
     } catch (err) {
       setShotError((err as Error).message)
     } finally {
+      shotBusyRef.current = false
       setShotBusy(false)
+    }
+  }
+
+  const clickAt = async (event: React.MouseEvent<HTMLImageElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - rect.left) / rect.width
+    const y = (event.clientY - rect.top) / rect.height
+    setClickNote(null)
+    try {
+      await api(session, '/api/pc/click', {
+        method: 'POST',
+        body: JSON.stringify({ x, y, button: rightClick ? 'right' : 'left', monitor }),
+      })
+      setClickNote(rightClick ? 'Right-click sent to the PC' : 'Click sent to the PC')
+    } catch (err) {
+      setClickNote((err as Error).message)
     }
   }
 
@@ -255,15 +282,31 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
     }
   }
 
-  // Live peek: ask for a new picture every few seconds. It is one small JPEG at a time, not a stream.
+  // Live peek: one small JPEG at a time. A capture that is still running is never
+  // started again, and a hidden tab stops the timer until the tab comes back.
   useEffect(() => {
     if (!live) return
-    const timer = window.setInterval(() => {
+    const tick = () => {
+      if (document.hidden) {
+        setLivePaused(true)
+        return
+      }
+      setLivePaused(false)
       void takeShot()
-    }, 2500)
-    return () => window.clearInterval(timer)
+    }
+    const timer = window.setInterval(tick, 2500)
+    const onVisible = () => {
+      if (document.hidden) setLivePaused(true)
+      else tick()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    tick()
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live])
+  }, [live, monitor])
 
   useEffect(() => {
     void loadRecent()
@@ -358,18 +401,20 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
       <div className="card">
         <div className="card-head">
           <h2>PC screen</h2>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <button className={`btn sm ${live ? 'primary' : ''}`} onClick={() => setLive(!live)}>
               <Icon name="refresh" /> {live ? 'Live on' : 'Live'}
             </button>
             <button className="btn sm" onClick={() => void takeShot()} disabled={shotBusy}>
-              <Icon name="monitor" /> {!live && shotBusy ? 'Taking…' : shot ? 'Again' : 'Take a picture'}
+              <Icon name="monitor" /> {shotBusy ? 'Taking…' : shot ? 'Again' : 'Take a picture'}
             </button>
           </div>
         </div>
         {live && (
           <div className="tiny muted" style={{ marginBottom: 8 }}>
-            Live: one new picture every 2.5 seconds while this card is open. For a full video, use Connect now.
+            {livePaused
+              ? 'Live is paused because this tab is hidden. It starts again when you come back.'
+              : 'Live: one new picture every 2.5 seconds. A slow picture is never started twice.'}
           </div>
         )}
         {shot ? (
@@ -377,14 +422,29 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
             <img
               src={shot.image}
               alt="The PC screen right now"
-              style={{ width: '100%', borderRadius: 12, border: '1px solid var(--line)', display: 'block' }}
+              onClick={(e) => void clickAt(e)}
+              style={{ width: '100%', borderRadius: 12, border: '1px solid var(--line)', display: 'block', cursor: 'pointer', touchAction: 'manipulation' }}
             />
             <div className="tiny muted" style={{ marginTop: 8 }}>
               {shot.width} × {shot.height} · {Math.round(shot.bytes / 1024)} KB · {new Date(shot.at).toLocaleTimeString()}
             </div>
-            <a className="btn sm block" style={{ marginTop: 10 }} href={shot.image} download="pc-screen.jpg">
-              <Icon name="download" /> Save picture
-            </a>
+            <div className="btn-row" style={{ marginTop: 10 }}>
+              <button
+                className={`btn sm ${rightClick ? 'primary' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setRightClick(!rightClick)}
+              >
+                <Icon name="mouse" /> {rightClick ? 'Right-click on' : 'Right-click'}
+              </button>
+              <a className="btn sm" style={{ flex: 1 }} href={shot.image} download="pc-screen.jpg">
+                <Icon name="download" /> Save picture
+              </a>
+            </div>
+            <div className="tiny muted" style={{ marginTop: 8 }}>
+              Tap the picture to click on the PC at that point. The PC keeps its own resolution, so the tap lands
+              where the picture shows it.
+            </div>
+            {clickNote && <div className="tiny muted" style={{ marginTop: 6 }}>{clickNote}</div>}
           </>
         ) : (
           <div className="muted tiny" style={{ lineHeight: 1.7 }}>

@@ -65,8 +65,9 @@ How it works:
 - Off-network access uses Tailscale, so there is no port forward and no public IP.
 
 Measured on an RTX 5070 Ti at 2560x1440: 59 fps capture, WebRTC delivering 3840x2160 to a browser
-peer in the end-to-end test. The test suite runs on this PC: 20 tests, including a real
-NVENC pipeline, a real WebRTC answer, the install-count dedupe and the remote access switch.
+peer in the end-to-end test. The test suite runs on this PC: 25 tests, including a real
+NVENC pipeline, a real WebRTC answer, the install-count dedupe, the remote access switch, a single
+screen capture at a time and the PC tools.
 
 Honest limits: Windows 11 host only (no macOS or Linux host), no HDR, no PTY terminal, unsigned
 binary, and iOS still needs a manual "Add to Home Screen".

@@ -21,7 +21,8 @@ import type { Log } from './logger.js'
 import { panelHtml } from './panel.js'
 import { qrDataUrl, pairLink } from './qr.js'
 import { snapshot } from './system.js'
-import { captureScreen } from './screen.js'
+import { captureScreen, type ScreenShot } from './screen.js'
+import { emptyRecycleBin, fetchToPc, pcDevices, pcFacts, printFile, searchFiles, setBrightness, speak, topProcesses, writeNote, zipFolder } from './pc.js'
 import { clamp, id, now } from './util.js'
 import { enableTailscaleServe, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
 
@@ -92,6 +93,17 @@ const VK: Record<string, number> = {
   PrintScreen: 0x2c, CapsLock: 0x14, NumLock: 0x90, ScrollLock: 0x91,
 }
 
+/** A phone sends a key name; the PC gets the real Windows virtual-key number. */
+function virtualKey(name: string): number {
+  const key = name.trim()
+  if (VK[key]) return VK[key]
+  if (/^[a-z]$/i.test(key)) return key.toUpperCase().charCodeAt(0)
+  if (/^[0-9]$/.test(key)) return 0x30 + Number(key)
+  const f = /^F([1-9]|1[0-2])$/i.exec(key)
+  if (f) return 0x70 + Number(f[1]) - 1
+  return 0
+}
+
 export class Host {
   readonly cfg: Config
   readonly auth: Auth
@@ -115,6 +127,10 @@ export class Host {
   private tailscaleAt = 0
   private serveEnabled = false
   private lastBitrateChange = 0
+  // One capture at a time for each display: two phones, or a slow PC, must never pile up
+  // ffmpeg processes. Each display has its own entry, so a tap for another display never
+  // gets the first display's picture.
+  private screenJobs = new Map<number, Promise<ScreenShot>>()
   private rttSamples: number[] = []
   private dropSamples: number[] = []
   startedAt = now()
@@ -429,9 +445,21 @@ export class Host {
       return
     }
     if (url.pathname === '/api/screen' && method === 'GET') {
+      // Every phone that asks for the same display while a picture is in progress gets that
+      // same picture. The ffmpeg process count stays at one per display, however many taps
+      // arrive. A tap for a different display starts its own capture, so the answer always
+      // shows the display that was asked for.
       const monitors = await this.helper.monitors()
       const index = clamp(Number(url.searchParams.get('monitor') ?? 0), 0, Math.max(0, monitors.length - 1))
-      json(res, 200, await captureScreen(this.ffmpeg, monitors[index]))
+      let job = this.screenJobs.get(index)
+      if (!job) {
+        const started = captureScreen(this.ffmpeg, monitors[index]).finally(() => {
+          if (this.screenJobs.get(index) === started) this.screenJobs.delete(index)
+        })
+        this.screenJobs.set(index, started)
+        job = started
+      }
+      json(res, 200, await job)
       return
     }
     if (url.pathname === '/api/clipboard') {
@@ -502,6 +530,151 @@ export class Host {
       await this.helper.call('media', { key })
       this.auth.audit({ event: `media.${key}`, deviceId: authed.id, deviceName: authed.name })
       json(res, 200, { ok: true, key })
+      return
+    }
+
+    // ---- PC tools ----
+    if (url.pathname === '/api/pc' && method === 'GET') {
+      json(res, 200, await pcFacts())
+      return
+    }
+    if (url.pathname === '/api/pc/devices' && method === 'GET') {
+      json(res, 200, await pcDevices())
+      return
+    }
+    if (url.pathname === '/api/pc/processes' && method === 'GET') {
+      json(res, 200, { processes: await topProcesses() })
+      return
+    }
+    if (url.pathname === '/api/pc/search' && method === 'GET') {
+      json(res, 200, { entries: await searchFiles(url.searchParams.get('q') ?? '') })
+      return
+    }
+    if (url.pathname === '/api/pc/note' && method === 'POST') {
+      const p = body as { name?: string; text?: string }
+      const result = await writeNote(String(p.name ?? 'note'), String(p.text ?? ''))
+      this.auth.audit({ event: 'pc.note', deviceId: authed.id, deviceName: authed.name, detail: result.path.slice(-80) })
+      json(res, 200, result)
+      return
+    }
+    if (url.pathname === '/api/pc/zip' && method === 'POST') {
+      const p = body as { path?: string }
+      const result = await zipFolder(this.files, String(p.path ?? ''))
+      this.auth.audit({ event: 'pc.zip', deviceId: authed.id, deviceName: authed.name, detail: result.zip.slice(-80) })
+      json(res, 200, result)
+      return
+    }
+    if (url.pathname === '/api/pc/print' && method === 'POST') {
+      const p = body as { path?: string }
+      const result = await printFile(this.files, String(p.path ?? ''))
+      this.auth.audit({ event: 'pc.print', deviceId: authed.id, deviceName: authed.name, detail: result.path.slice(-80) })
+      json(res, 200, result)
+      return
+    }
+    if (url.pathname === '/api/pc/fetch' && method === 'POST') {
+      const p = body as { url?: string }
+      const result = await fetchToPc(String(p.url ?? ''))
+      this.auth.audit({ event: 'pc.fetch', deviceId: authed.id, deviceName: authed.name, detail: `${result.path.slice(-60)} (${result.bytes} bytes)` })
+      json(res, 200, result)
+      return
+    }
+    if (url.pathname === '/api/pc/speak' && method === 'POST') {
+      const p = body as { text?: string }
+      json(res, 200, await speak(String(p.text ?? '')))
+      return
+    }
+    if (url.pathname === '/api/pc/message' && method === 'POST') {
+      const text = String((body as { text?: string }).text ?? '').trim()
+      if (!text) throw new Error('type a message for the PC')
+      if (text.length > 500) throw new Error('keep the message under 500 characters')
+      await this.helper.call('message', { text })
+      json(res, 200, { ok: true, length: text.length })
+      return
+    }
+    if (url.pathname === '/api/pc/brightness' && method === 'POST') {
+      const p = body as { level?: number }
+      json(res, 200, await setBrightness(Number(p.level)))
+      return
+    }
+    if (url.pathname === '/api/pc/recycle' && method === 'POST') {
+      const p = body as { confirm?: boolean }
+      if (!p.confirm) throw new Error('confirmation required')
+      const result = await emptyRecycleBin()
+      this.auth.audit({ event: 'pc.recycle', deviceId: authed.id, deviceName: authed.name })
+      json(res, 200, result)
+      return
+    }
+    // A picture from the phone becomes the wallpaper of the PC.
+    if (url.pathname === '/api/pc/wallpaper' && method === 'POST') {
+      const folder = path.join(os.homedir(), 'Pictures', 'PC ANYWHERE')
+      fs.mkdirSync(folder, { recursive: true })
+      const target = path.join(folder, `wallpaper-${Date.now()}.jpg`)
+      await pipeline(req, fs.createWriteStream(target))
+      const stat = await fs.promises.stat(target).catch(() => null)
+      if (!stat || stat.size === 0) {
+        await fs.promises.rm(target, { force: true })
+        throw new Error('the picture was empty')
+      }
+      const result = await this.helper.call('wallpaper', { path: target })
+      this.auth.audit({ event: 'pc.wallpaper', deviceId: authed.id, deviceName: authed.name, detail: `${stat.size} bytes` })
+      json(res, 200, { ok: result.ok === true, path: target, bytes: stat.size })
+      return
+    }
+    // One tap on the picture is one real click on the PC screen.
+    if (url.pathname === '/api/pc/click' && method === 'POST') {
+      const p = body as { x?: number; y?: number; button?: string; double?: boolean; monitor?: number }
+      const monitors = await this.helper.monitors()
+      const index = clamp(Number(p.monitor ?? this.cfg.stream.monitor ?? 0), 0, Math.max(0, monitors.length - 1))
+      const area = monitors[index] ?? { x: 0, y: 0, width: 1920, height: 1080 }
+      const nx = clamp(Number(p.x ?? -1), 0, 1)
+      const ny = clamp(Number(p.y ?? -1), 0, 1)
+      if (!Number.isFinite(Number(p.x)) || !Number.isFinite(Number(p.y))) throw new Error('a point on the picture is needed')
+      const button = p.button === 'right' ? 'right' : 'left'
+      await this.helper.call('clickpx', {
+        x: Math.round(area.x + nx * Math.max(0, area.width - 1)),
+        y: Math.round(area.y + ny * Math.max(0, area.height - 1)),
+        button,
+        action: p.double ? 'double' : 'click',
+      })
+      json(res, 200, { ok: true, button })
+      return
+    }
+    // Keyboard shortcuts: one key name, or a combo such as Ctrl+S.
+    if (url.pathname === '/api/pc/key' && method === 'POST') {
+      const p = body as { key?: string; keys?: string[] }
+      const names = Array.isArray(p.keys) && p.keys.length ? p.keys.map(String) : [String(p.key ?? '')]
+      const keys = names.map(virtualKey)
+      if (keys.length === 0 || keys.some((vk) => vk <= 0)) throw new Error('unknown key')
+      for (const vk of keys) await this.helper.call('key', { vk, down: true })
+      for (const vk of [...keys].reverse()) await this.helper.call('key', { vk, down: false })
+      json(res, 200, { ok: true, keys: names })
+      return
+    }
+    if (url.pathname === '/api/pc/type' && method === 'POST') {
+      const text = String((body as { text?: string }).text ?? '')
+      if (!text) throw new Error('type some text first')
+      if (text.length > 4000) throw new Error('keep typed text under 4000 characters')
+      await this.helper.call('text', { text }, 20_000)
+      json(res, 200, { ok: true, length: text.length })
+      return
+    }
+    if (url.pathname === '/api/pc/scroll' && method === 'POST') {
+      const delta = clamp(Number((body as { delta?: number }).delta ?? 0), -1200, 1200)
+      if (!delta) throw new Error('a scroll amount is needed')
+      await this.helper.call('wheel', { delta: Math.round(delta) })
+      json(res, 200, { ok: true, delta: Math.round(delta) })
+      return
+    }
+    if (url.pathname === '/api/pc/monitor-off' && method === 'POST') {
+      await this.helper.call('monitorOff')
+      json(res, 200, { ok: true })
+      return
+    }
+    if (url.pathname === '/api/apps/focus' && method === 'POST') {
+      const pid = Number((body as { pid?: number }).pid ?? 0)
+      if (!pid) throw new Error('pid required')
+      const result = await this.helper.call('focus', { pid })
+      json(res, 200, { ok: result.ok === true })
       return
     }
 
@@ -780,9 +953,9 @@ export class Host {
 
     // ---- power ----
     if (url.pathname === '/api/power' && method === 'POST') {
-      const p = body as { action?: string; confirm?: boolean }
+      const p = body as { action?: string; confirm?: boolean; delaySeconds?: number }
       if (!p.confirm) throw new Error('confirmation required')
-      json(res, 200, await this.power(p.action ?? ''))
+      json(res, 200, await this.power(p.action ?? '', Number(p.delaySeconds ?? 5)))
       return
     }
 
@@ -852,14 +1025,19 @@ export class Host {
     return this.cfg.access.enabled
   }
 
-  private async power(action: string): Promise<{ ok: boolean }> {
+  private async power(action: string, delaySeconds = 5): Promise<{ ok: boolean }> {
     const { execFile } = await import('node:child_process')
     const run = (file: string, args: string[]) =>
       new Promise<void>((resolve) => execFile(file, args, { windowsHide: true, timeout: 8000 }, () => resolve()))
+    const delay = String(clamp(Math.round(delaySeconds), 0, 7200))
     if (action === 'lock') await run('rundll32.exe', ['user32.dll,LockWorkStation'])
     else if (action === 'sleep') await run('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0'])
-    else if (action === 'restart') await run('shutdown.exe', ['/r', '/t', '5'])
-    else if (action === 'shutdown') await run('shutdown.exe', ['/s', '/t', '5'])
+    else if (action === 'hibernate') await run('shutdown.exe', ['/h'])
+    else if (action === 'logoff') await run('shutdown.exe', ['/l'])
+    else if (action === 'cancel') await run('shutdown.exe', ['/a'])
+    else if (action === 'screenoff') await this.helper.call('monitorOff')
+    else if (action === 'restart') await run('shutdown.exe', ['/r', '/t', delay])
+    else if (action === 'shutdown') await run('shutdown.exe', ['/s', '/t', delay])
     else throw new Error('unknown power action')
     this.auth.audit({ event: 'power.' + action })
     return { ok: true }

@@ -447,6 +447,120 @@ test('recent files finds a file that was just sent to the PC', async () => {
   await request('POST', '/api/fs/delete', { token, body: { paths: [sent.json.path], confirm: true } })
 })
 
+test('two screen taps share one capture instead of starting a second ffmpeg', async () => {
+  const [a, b, c] = await Promise.all([
+    request('GET', '/api/screen', { token }),
+    request('GET', '/api/screen', { token }),
+    request('GET', '/api/screen', { token }),
+  ])
+  assert.equal(a.status, 200, a.text)
+  assert.equal(b.status, 200, b.text)
+  assert.equal(c.status, 200, c.text)
+  assert.equal(a.json.at, b.json.at, 'a second tap while a capture runs must get that same picture')
+  assert.equal(b.json.at, c.json.at, 'a third tap while a capture runs must get that same picture')
+  assert.ok(a.json.bytes > 5000)
+})
+
+test('a tap for another display never gets the first display picture', async () => {
+  const sys = await request('GET', '/api/system', { token })
+  assert.equal(sys.status, 200, sys.text)
+  if (sys.json.monitors.length > 1) {
+    // Two displays: each tap must start its own capture, not join the other display's job.
+    const [first, second] = await Promise.all([
+      request('GET', '/api/screen?monitor=0', { token }),
+      request('GET', '/api/screen?monitor=1', { token }),
+    ])
+    assert.equal(first.status, 200, first.text)
+    assert.equal(second.status, 200, second.text)
+    assert.equal(first.json.width, 1600)
+    assert.equal(second.json.width, 1600)
+    assert.notEqual(first.json.at, second.json.at, 'each display must have its own capture')
+    return
+  }
+  // This PC has one display, so any number must fall back to it. Two taps for that display
+  // must still share one capture.
+  const [a, b] = await Promise.all([
+    request('GET', '/api/screen?monitor=3', { token }),
+    request('GET', '/api/screen?monitor=3', { token }),
+  ])
+  assert.equal(a.status, 200, a.text)
+  assert.equal(a.json.width, 1600)
+  assert.ok(a.json.bytes > 5000)
+  assert.equal(a.json.at, b.json.at, 'two taps for the same display must share one capture')
+})
+
+test('PC tools report the real machine and refuse bad input', async () => {
+  const facts = await request('GET', '/api/pc', { token })
+  assert.equal(facts.status, 200, facts.text)
+  assert.ok(facts.json.hostName.length > 0)
+  assert.ok(Array.isArray(facts.json.addresses))
+  assert.equal(typeof facts.json.uptimeSeconds, 'number')
+  assert.ok(facts.json.uptimeSeconds >= 0)
+
+  const procs = await request('GET', '/api/pc/processes', { token })
+  assert.equal(procs.status, 200, procs.text)
+  assert.ok(Array.isArray(procs.json.processes))
+  assert.ok(procs.json.processes.length > 0, 'a running Windows PC has processes')
+
+  const badKey = await request('POST', '/api/pc/key', { token, body: { keys: ['NotAKey'] } })
+  assert.equal(badKey.status, 400, 'a made-up key must be refused')
+
+  const noPoint = await request('POST', '/api/pc/click', { token, body: {} })
+  assert.equal(noPoint.status, 400, 'a click needs a point on the picture')
+
+  const noText = await request('POST', '/api/pc/type', { token, body: { text: '' } })
+  assert.equal(noText.status, 400, 'an empty type must be refused')
+
+  const noMessage = await request('POST', '/api/pc/message', { token, body: { text: '  ' } })
+  assert.equal(noMessage.status, 400, 'an empty message must be refused')
+
+  const noConfirm = await request('POST', '/api/pc/recycle', { token, body: {} })
+  assert.equal(noConfirm.status, 400, 'emptying the Recycle Bin needs confirmation')
+
+  const badPower = await request('POST', '/api/power', { token, body: { action: 'explode', confirm: true } })
+  assert.equal(badPower.status, 400, 'a made-up power action must be refused')
+
+  const noConfirmPower = await request('POST', '/api/power', { token, body: { action: 'lock' } })
+  assert.equal(noConfirmPower.status, 400, 'every power action needs confirmation')
+})
+
+test('a note from the phone lands on the PC and the search finds it', async () => {
+  const text = `pca note ${Date.now()}`
+  const note = await request('POST', '/api/pc/note', { token, body: { name: `pca-note-${Date.now()}`, text } })
+  assert.equal(note.status, 200, note.text)
+  assert.ok(note.json.path.endsWith('.txt'))
+  assert.ok(note.json.bytes > 0)
+
+  const found = await request('GET', `/api/pc/search?q=${encodeURIComponent('pca-note')}`, { token })
+  assert.equal(found.status, 200, found.text)
+  assert.ok(found.json.entries.some((e) => e.path === note.json.path), 'the note must be in the search results')
+
+  const short = await request('GET', '/api/pc/search?q=a', { token })
+  assert.equal(short.status, 400, 'a one-letter search must be refused')
+
+  await request('POST', '/api/fs/delete', { token, body: { paths: [note.json.path], confirm: true } })
+})
+
+test('the PC makes a real ZIP of a folder', async () => {
+  const folder = path.join(dataDir, 'zip-test')
+  await request('POST', '/api/fs/mkdir', { token, body: { path: folder } })
+  const up = await sendRaw('POST', `/api/fs/upload?path=${encodeURIComponent(folder)}`, {
+    token,
+    body: Buffer.from('zip me'),
+    headers: { 'x-filename': 'inside.txt' },
+  })
+  assert.equal(up.status, 200, up.text)
+
+  const zipped = await request('POST', '/api/pc/zip', { token, body: { path: folder } })
+  assert.equal(zipped.status, 200, zipped.text)
+  assert.ok(zipped.json.zip.endsWith('.zip'))
+  assert.ok(zipped.json.bytes > 100, `expected a real ZIP, got ${zipped.json.bytes} bytes`)
+
+  const stat = await request('GET', `/api/fs/stat?path=${encodeURIComponent(zipped.json.zip)}`, { token })
+  assert.equal(stat.status, 200, stat.text)
+  assert.equal(stat.json.size, zipped.json.bytes)
+})
+
 test('remote access switches off and on again from a paired device', async () => {
   const off = await request('POST', '/api/access', { token, body: { enabled: false } })
   assert.equal(off.status, 200, off.text)
@@ -470,6 +584,12 @@ test('remote access switches off and on again from a paired device', async () =>
   assert.equal(mediaBlocked.status, 423, 'no key presses on the PC while access is off')
   const recentBlocked = await request('GET', '/api/fs/recent', { token })
   assert.equal(recentBlocked.status, 423, 'no file list while access is off')
+  const pcBlocked = await request('GET', '/api/pc', { token })
+  assert.equal(pcBlocked.status, 423, 'no PC facts while access is off')
+  const keyBlocked = await request('POST', '/api/pc/key', { token, body: { keys: ['Enter'] } })
+  assert.equal(keyBlocked.status, 423, 'no key presses while access is off')
+  const powerBlocked = await request('POST', '/api/power', { token, body: { action: 'lock', confirm: true } })
+  assert.equal(powerBlocked.status, 423, 'no power command while access is off')
 
   const state = await request('GET', '/api/access', { token })
   assert.equal(state.json.enabled, false, 'the switch itself answers while access is off')

@@ -63,7 +63,7 @@ Control messages are JSON objects with `t`:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/screen?monitor=0` | one JPEG of that display as a data URL: `{ image, width, height, bytes, at }` |
+| GET | `/api/screen?monitor=0` | one JPEG of that display as a data URL: `{ image, width, height, bytes, at }`. A number past the last display falls back to the primary display |
 | GET | `/api/clipboard` | `{ text }` from the PC clipboard |
 | POST | `/api/clipboard` | body `{ text }` → sets the PC clipboard, max 200,000 characters |
 
@@ -82,6 +82,34 @@ A locked PC captures a black picture: Windows hides the desktop and no app may b
 | --- | --- | --- |
 | POST | `/api/media` | body `{ key }` → a real key press on the PC. Keys: `playpause`, `next`, `prev`, `stop`, `mute`, `volup`, `voldown`. Anything else is refused with 400 |
 | GET | `/api/fs/recent?limit=12` | `{ entries }`, newest first, from Desktop, Downloads, Documents, Pictures, Videos and Music, two folders deep, at most 50 entries |
+
+## PC tools
+
+Every route answers with the real result or the real error. Nothing reports success that did not happen.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/screen` | one capture at a time for each display: a second request for the same display while a picture is in progress gets that same picture, so ffmpeg never runs twice for it; a request for another display gets its own capture |
+| GET | `/api/pc` | `{ hostName, user, addresses, wifi, uptimeSeconds, memory }` |
+| GET | `/api/pc/devices` | `{ battery, printers }` from CIM and the print spooler |
+| GET | `/api/pc/processes` | the eight busiest apps by memory |
+| GET | `/api/pc/search?q=` | files whose name contains `q` in the home folders, at most 30, breadth first |
+| POST | `/api/pc/click` | `{ x, y, button, monitor }` → one real click, `x` and `y` are 0 to 1 across the picture |
+| POST | `/api/pc/key` | `{ key }` or `{ keys: ['Ctrl','S'] }` → real key presses. An unknown key is refused with 400 |
+| POST | `/api/pc/type` | `{ text }` → Unicode text into the window that has focus, at most 4000 characters |
+| POST | `/api/pc/scroll` | `{ delta }` → wheel turns on the window under the mouse, -1200 to 1200 |
+| POST | `/api/pc/monitor-off` | turns the display off until the next input |
+| POST | `/api/pc/speak` | `{ text }` → the Windows voice says it, at most 2000 characters |
+| POST | `/api/pc/message` | `{ text }` → a message box on the PC, at most 500 characters |
+| POST | `/api/pc/note` | `{ name, text }` → text saved in `Documents\\PC ANYWHERE`, answers `{ path, bytes }` |
+| POST | `/api/pc/fetch` | `{ url }` → the PC downloads an http or https file into `Downloads\\PC ANYWHERE` |
+| POST | `/api/pc/zip` | `{ path }` → a real ZIP next to the file or folder, answers `{ zip, bytes }` |
+| POST | `/api/pc/print` | `{ path }` → the PC sends a file to its default printer |
+| POST | `/api/pc/brightness` | `{ level }` 0 to 100. A desktop panel refuses with the real Windows error |
+| POST | `/api/pc/wallpaper` | raw image body → that picture becomes the PC wallpaper, `{ ok, path, bytes }` |
+| POST | `/api/pc/recycle` | `{ confirm: true }` → empties the Recycle Bin |
+| POST | `/api/power` | `{ action, confirm, delaySeconds }`. Actions: `lock`, `sleep`, `hibernate`, `logoff`, `restart`, `shutdown`, `screenoff`, `cancel` |
+| POST | `/api/apps/focus` | `{ pid }` → brings that window to the front |
 
 ## Files
 
