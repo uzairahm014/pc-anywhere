@@ -59,6 +59,43 @@ function request(method, pathName, { body, token: tok, base = BASE, insecure = f
   })
 }
 
+function sendRaw(method, pathName, { body, token: tok, contentType = 'application/octet-stream', headers = {} } = {}) {
+  const url = new URL(pathName, BASE)
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        method,
+        hostname: url.hostname,
+        port: url.port,
+        path: url.pathname + url.search,
+        headers: {
+          'content-type': contentType,
+          'content-length': body.length,
+          ...headers,
+          ...(tok ? { authorization: `Bearer ${tok}` } : {}),
+        },
+      },
+      (res) => {
+        const chunks = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => {
+          const buffer = Buffer.concat(chunks)
+          const text = buffer.toString('utf8')
+          let json = null
+          try {
+            json = JSON.parse(text)
+          } catch {
+            json = null
+          }
+          resolve({ status: res.statusCode, json, text, buffer })
+        })
+      },
+    )
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
 async function waitForHost(timeoutMs = 30_000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
@@ -290,6 +327,126 @@ test('WebRTC answer connects and delivers media to a browser-like peer', async (
   assert.ok(packets > 10, `expected media packets over WebRTC, got ${packets}`)
 })
 
+test('screen picture is a real JPEG of this desktop', async () => {
+  const res = await request('GET', '/api/screen?monitor=0', { token })
+  assert.equal(res.status, 200, res.text)
+  assert.match(res.json.image, /^data:image\/jpeg;base64,/)
+  assert.equal(res.json.width, 1600, 'the picture is scaled to 1600 px wide for a phone')
+  assert.ok(res.json.height > 200, `expected a picture with height, got ${res.json.height}`)
+  assert.ok(res.json.bytes > 5000, `expected a real picture, got ${res.json.bytes} bytes`)
+  assert.ok(res.json.at > 0)
+  const jpeg = Buffer.from(res.json.image.split(',')[1], 'base64')
+  assert.equal(jpeg.length, res.json.bytes, 'the declared size must match the bytes sent')
+  assert.equal(jpeg[0], 0xff)
+  assert.equal(jpeg[1], 0xd8, 'the picture must start like a JPEG')
+  assert.equal(jpeg[jpeg.length - 2], 0xff)
+  assert.equal(jpeg[jpeg.length - 1], 0xd9, 'the picture must end like a JPEG')
+})
+
+test('clipboard sends text to the PC, reads it back and puts the old text back', async () => {
+  const original = await request('GET', '/api/clipboard', { token })
+  assert.equal(original.status, 200, original.text)
+  assert.equal(typeof original.json.text, 'string')
+
+  const text = `pca clipboard round trip ${Date.now()}`
+  const sent = await request('POST', '/api/clipboard', { token, body: { text } })
+  assert.equal(sent.status, 200, sent.text)
+  assert.equal(sent.json.length, text.length)
+
+  const read = await request('GET', '/api/clipboard', { token })
+  assert.equal(read.json.text, text, 'the PC clipboard must hold the text we sent')
+
+  const tooLong = await request('POST', '/api/clipboard', { token, body: { text: 'x'.repeat(200_001) } })
+  assert.equal(tooLong.status, 400, 'a huge clipboard write must be refused')
+
+  // Leave the PC clipboard as it was found.
+  const restore = await request('POST', '/api/clipboard', { token, body: { text: original.json.text } })
+  assert.equal(restore.status, 200, restore.text)
+})
+
+test('a file upload from the phone keeps every byte', async () => {
+  const dir = path.join(dataDir, 'upload-test')
+  await request('POST', '/api/fs/mkdir', { token, body: { path: dir } })
+  const payload = Buffer.from('pca upload keeps these bytes\n' + 'z'.repeat(4096))
+  const up = await sendRaw('POST', `/api/fs/upload?path=${encodeURIComponent(dir)}`, {
+    token,
+    body: payload,
+    contentType: 'application/octet-stream',
+    headers: { 'x-filename': 'phone.txt' },
+  })
+  assert.equal(up.status, 200, up.text)
+  assert.equal(up.json.bytes, payload.length, 'the host must count the real bytes')
+
+  const back = await request('GET', `/api/fs/download?path=${encodeURIComponent(path.join(dir, 'phone.txt'))}`, { token })
+  assert.equal(back.status, 200, back.text)
+  assert.equal(back.text.length, payload.length, 'the saved file must have the same length')
+  assert.equal(back.text, payload.toString('utf8'))
+})
+
+test('a photo sent from the phone lands in Downloads\\PC ANYWHERE', async () => {
+  const name = `pca-send-${Date.now()}.jpg`
+  const payload = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2048, 7), Buffer.from([0xff, 0xd9])])
+  const res = await sendRaw('POST', `/api/send?name=${encodeURIComponent(name)}`, { token, body: payload })
+  assert.equal(res.status, 200, res.text)
+  assert.equal(res.json.bytes, payload.length)
+  assert.ok(res.json.folder.endsWith(path.join('Downloads', 'PC ANYWHERE')), res.json.folder)
+  assert.equal(path.basename(res.json.path), name)
+
+  const back = await sendRaw('GET', `/api/fs/download?path=${encodeURIComponent(res.json.path)}`, { token, body: Buffer.alloc(0) })
+  assert.equal(back.status, 200)
+  assert.deepEqual(back.buffer, payload, 'the file on the PC must be byte for byte the phone file')
+
+  const removed = await request('POST', '/api/fs/delete', { token, body: { paths: [res.json.path], confirm: true } })
+  assert.equal(removed.status, 200, removed.text)
+})
+
+test('opening on the PC refuses anything that is not a web link or a real file', async () => {
+  const empty = await request('POST', '/api/open', { token, body: { target: '   ' } })
+  assert.equal(empty.status, 400, 'an empty target must be refused')
+
+  const script = await request('POST', '/api/open', { token, body: { target: 'javascript:alert(1)' } })
+  assert.equal(script.status, 400, 'a script link must be refused')
+
+  const protocol = await request('POST', '/api/open', { token, body: { target: 'file:///C:/Windows' } })
+  assert.equal(protocol.status, 400, 'a file link must be refused')
+
+  const missing = await request('POST', '/api/open', { token, body: { target: path.join(dataDir, 'not-here.txt') } })
+  assert.equal(missing.status, 400, 'a file that is not on the PC must be refused')
+})
+
+test('media and volume keys reach the PC, and a made-up key is refused', async () => {
+  const unknown = await request('POST', '/api/media', { token, body: { key: 'explode' } })
+  assert.equal(unknown.status, 400, 'only the real keys are accepted')
+
+  // Mute twice: the PC volume state ends where it started.
+  const first = await request('POST', '/api/media', { token, body: { key: 'mute' } })
+  assert.equal(first.status, 200, first.text)
+  assert.equal(first.json.key, 'mute')
+  const second = await request('POST', '/api/media', { token, body: { key: 'mute' } })
+  assert.equal(second.status, 200, second.text)
+})
+
+test('recent files finds a file that was just sent to the PC', async () => {
+  const name = `pca-recent-${Date.now()}.txt`
+  const payload = Buffer.from('newest file on this PC')
+  const sent = await sendRaw('POST', `/api/send?name=${encodeURIComponent(name)}`, { token, body: payload })
+  assert.equal(sent.status, 200, sent.text)
+
+  const res = await request('GET', '/api/fs/recent?limit=50', { token })
+  assert.equal(res.status, 200, res.text)
+  const entries = res.json.entries
+  assert.ok(Array.isArray(entries) && entries.length > 0, 'recent must list real files')
+  assert.ok(entries.length <= 50, 'the limit must be respected')
+  for (let i = 1; i < entries.length; i++) {
+    assert.ok(entries[i - 1].mtime >= entries[i].mtime, 'the list must be newest first')
+  }
+  const found = entries.find((e) => e.path === sent.json.path)
+  assert.ok(found, 'the file we just sent must be in the list')
+  assert.equal(found.size, payload.length)
+
+  await request('POST', '/api/fs/delete', { token, body: { paths: [sent.json.path], confirm: true } })
+})
+
 test('remote access switches off and on again from a paired device', async () => {
   const off = await request('POST', '/api/access', { token, body: { enabled: false } })
   assert.equal(off.status, 200, off.text)
@@ -300,6 +457,19 @@ test('remote access switches off and on again from a paired device', async () =>
 
   const streamBlocked = await request('POST', '/api/stream/offer', { token, body: { sdp: 'v=0' } })
   assert.equal(streamBlocked.status, 423, 'a stream request must refuse while access is off')
+
+  const screenBlocked = await request('GET', '/api/screen', { token })
+  assert.equal(screenBlocked.status, 423, 'no screen picture while access is off')
+  const clipboardBlocked = await request('GET', '/api/clipboard', { token })
+  assert.equal(clipboardBlocked.status, 423, 'no clipboard while access is off')
+  const openBlocked = await request('POST', '/api/open', { token, body: { target: 'https://example.com' } })
+  assert.equal(openBlocked.status, 423, 'nothing opens on the PC while access is off')
+  const sendBlocked = await sendRaw('POST', '/api/send?name=x.txt', { token, body: Buffer.from('x') })
+  assert.equal(sendBlocked.status, 423, 'no file goes to the PC while access is off')
+  const mediaBlocked = await request('POST', '/api/media', { token, body: { key: 'mute' } })
+  assert.equal(mediaBlocked.status, 423, 'no key presses on the PC while access is off')
+  const recentBlocked = await request('GET', '/api/fs/recent', { token })
+  assert.equal(recentBlocked.status, 423, 'no file list while access is off')
 
   const state = await request('GET', '/api/access', { token })
   assert.equal(state.json.enabled, false, 'the switch itself answers while access is off')

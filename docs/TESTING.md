@@ -19,13 +19,24 @@ Last run on this machine (Windows 11 26300, Ryzen 9 9950X3D, RTX 5070 Ti, driver
 | console targets report real availability instead of fake buttons | detected launchers, honest flags | PASS |
 | NVENC pipeline produces RTP packets and parameter sets | `h264_nvenc` running, SPS/PPS captured, packets flowing | PASS |
 | WebRTC answer connects and delivers media to a browser-like peer | full offer/answer, DTLS connected, media received | PASS |
-| remote access switches off and on again from a paired device | data and stream routes answer 423 while it is off, the switch keeps answering, and on restores access | PASS |
+| screen picture is a real JPEG of this desktop | `/api/screen` returns 1600 px wide JPEG bytes that start and end like a JPEG, size matches the bytes sent | PASS |
+| clipboard sends text to the PC, reads it back and puts the old text back | round trip through the real PC clipboard, a 200,001 character write is refused with 400 | PASS |
+| a file upload from the phone keeps every byte | raw body reaches the folder, byte for byte, so the JSON reader does not eat uploads | PASS |
+| a photo sent from the phone lands in Downloads\PC ANYWHERE | `/api/send` writes the exact bytes and the folder name is right | PASS |
+| opening on the PC refuses anything that is not a web link or a real file | empty target, `javascript:`, `file:` and a missing file all answer 400 | PASS |
+| media and volume keys reach the PC, and a made-up key is refused | the helper sends real key presses, an unknown key answers 400 | PASS |
+| recent files finds a file that was just sent to the PC | newest first, the limit holds, the new file is listed with its size | PASS |
+| remote access switches off and on again from a paired device | data, screen, clipboard, send, open and stream routes answer 423 while it is off, the switch keeps answering, and on restores access | PASS |
 | the install fingerprint is stable, opaque and 24 hex characters | same input gives the same hash, the hash does not contain the input | PASS |
 | a reinstall keeps the same fingerprint on this PC | two different config ids give one fingerprint, so the counter moves once | PASS |
 
-Thirteen of thirteen passed (`node --test test/*.test.mjs`: eleven end-to-end tests against a live
-host, two fingerprint tests). The WebRTC test asserts more than 10 media packets arrive over an
-established peer connection; the run reported thousands.
+Twenty of twenty passed (`node --test test/*.test.mjs`: eighteen end-to-end tests against a live
+host, two fingerprint tests). The media test presses mute twice, so the PC volume ends where it
+started. The WebRTC test asserts more than 10 media packets arrive over an
+established peer connection; the run reported thousands. The screen test decodes the returned data
+URL and checks the JPEG start and end markers. The clipboard test saves the old PC clipboard text
+and writes it back when it is done. `/api/open` is tested for its refusals only: the passing path
+would open a browser window on the PC of whoever runs the suite.
 
 ## Manual checks performed
 
@@ -37,6 +48,7 @@ established peer connection; the run reported thousands.
 | Audio capture | WASAPI helper output measured with `volumedetect` | mean −25.9 dB, max −9.8 dB on real sound |
 | Input helper | `monitors`, `clipboard.get`, `screenLocked`, `session` ops | Correct real values |
 | App list | `/api/apps` against the registry | Real installed software returned |
+
 | Packaged host starts | `release/PCAnywhere.exe --headless` on test ports, fresh data folder | `/health` ok, panel 200, helper started |
 | Installer payload | `install.ps1 -InstallDir <temp> -SkipSystem -SkipSetup -NoLaunch -Quiet` | Both binaries copied, shortcuts created, installed `PCAnywhere.exe` served `/health` |
 | Uninstaller | `uninstall.ps1 -InstallDir <temp>` | Install folder and its shortcuts removed, another product's shortcuts untouched |

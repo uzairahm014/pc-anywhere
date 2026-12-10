@@ -69,6 +69,20 @@ Control messages are JSON objects with `t`:
 
 A locked PC captures a black picture: Windows hides the desktop and no app may bypass that.
 
+## Send, open
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/send?name=photo.jpg` | raw file body → saved in `Downloads\PC ANYWHERE`, answers `{ path, folder, bytes }`. Send `content-type: application/octet-stream` |
+| POST | `/api/open` | body `{ target }` → opens a web link (http or https only) or a file that is on the PC, in the PC. Answers `{ ok, opened }` |
+
+`/api/open` uses no shell. A link other than http or https, or a file that is not on the PC, is refused with 400.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/media` | body `{ key }` → a real key press on the PC. Keys: `playpause`, `next`, `prev`, `stop`, `mute`, `volup`, `voldown`. Anything else is refused with 400 |
+| GET | `/api/fs/recent?limit=12` | `{ entries }`, newest first, from Desktop, Downloads, Documents, Pictures, Videos and Music, two folders deep, at most 50 entries |
+
 ## Files
 
 | Method | Path | Purpose |

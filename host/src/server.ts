@@ -3,6 +3,7 @@ import https from 'node:https'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { execFile } from 'node:child_process'
 import { pipeline } from 'node:stream/promises'
 import { WebSocketServer, WebSocket } from 'ws'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -310,7 +311,10 @@ export class Host {
   private async route(req: IncomingMessage, res: ServerResponse, url: URL, isLocal: boolean): Promise<void> {
     const method = req.method ?? 'GET'
     const segments = url.pathname.split('/').filter(Boolean)
-    const body = method === 'POST' || method === 'PATCH' ? await readJson(req).catch(() => ({})) : {}
+    // A file upload is raw bytes: reading it as JSON would eat the body before the handler sees it.
+    const type = String(req.headers['content-type'] ?? '').toLowerCase()
+    const raw = type.startsWith('application/octet-stream') || type.startsWith('multipart/') || type.startsWith('image/')
+    const body = (method === 'POST' || method === 'PATCH') && !raw ? await readJson(req).catch(() => ({})) : {}
     const device = this.authenticate(req)
 
     const needAuth = (): Device => {
@@ -446,6 +450,68 @@ export class Host {
         return
       }
     }
+    // The phone sends a photo or a file, and it lands in Downloads/PC ANYWHERE on this PC.
+    if (url.pathname === '/api/send' && method === 'POST') {
+      const asked = url.searchParams.get('name') ?? 'from-iphone'
+      const name = path.basename(asked).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(0, 180) || 'from-iphone'
+      const folder = path.join(os.homedir(), 'Downloads', 'PC ANYWHERE')
+      fs.mkdirSync(folder, { recursive: true })
+      const destination = path.join(folder, name)
+      const out = fs.createWriteStream(destination)
+      let bytes = 0
+      req.on('data', (chunk: Buffer) => (bytes += chunk.length))
+      await pipeline(req, out)
+      if (bytes === 0) {
+        await fs.promises.rm(destination, { force: true })
+        throw new Error('the file was empty')
+      }
+      this.auth.audit({ event: 'send.to.pc', deviceId: authed.id, deviceName: authed.name, detail: `${name} (${bytes} bytes)` })
+      json(res, 200, { path: destination, folder, bytes })
+      return
+    }
+
+    // Open a web link or a file on the PC. This uses no shell, so the target cannot become a command.
+    if (url.pathname === '/api/open' && method === 'POST') {
+      const target = String((body as { target?: string }).target ?? '').trim()
+      if (!target) throw new Error('a web link or a file on this PC is needed')
+      let toOpen: string
+      if (/^https?:\/\//i.test(target)) {
+        if (target.length > 2000) throw new Error('that link is too long')
+        toOpen = target
+      } else {
+        if (/^[a-z][a-z0-9+.-]*:/i.test(target)) throw new Error('only http and https links, or a file on this PC, can be opened')
+        const local = this.files.resolve(target)
+        if (!fs.existsSync(local)) throw new Error('that file is not on this PC')
+        toOpen = local
+      }
+      await new Promise<void>((resolve, reject) => {
+        execFile('rundll32.exe', ['url.dll,FileProtocolHandler', toOpen], { windowsHide: true, timeout: 8000 }, (err) =>
+          err ? reject(new Error(`the PC could not open it: ${err.message.slice(0, 160)}`)) : resolve(),
+        )
+      })
+      this.auth.audit({ event: 'open', deviceId: authed.id, deviceName: authed.name, detail: toOpen.slice(0, 160) })
+      json(res, 200, { ok: true, opened: toOpen })
+      return
+    }
+
+    // Volume and media keys on the PC, for when the phone is the remote. Real key presses, no fake state.
+    if (url.pathname === '/api/media' && method === 'POST') {
+      const key = String((body as { key?: string }).key ?? '')
+      const allowed = ['playpause', 'next', 'prev', 'stop', 'mute', 'volup', 'voldown']
+      if (!allowed.includes(key)) throw new Error('unknown media key')
+      await this.helper.call('media', { key })
+      this.auth.audit({ event: `media.${key}`, deviceId: authed.id, deviceName: authed.name })
+      json(res, 200, { ok: true, key })
+      return
+    }
+
+    // The newest files in the folders a person uses, so the phone does not walk folders.
+    if (url.pathname === '/api/fs/recent' && method === 'GET') {
+      const limit = clamp(Number(url.searchParams.get('limit') ?? 12), 1, 50)
+      json(res, 200, { entries: await this.files.recent(limit) })
+      return
+    }
+
     if (url.pathname === '/api/net' && method === 'GET') {
       json(res, 200, {
         tailscale: await this.refreshTailscale(true),

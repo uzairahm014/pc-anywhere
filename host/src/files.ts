@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 import { extractZip } from './zip.js'
 import { listDrives, resolveInsideRoots } from './util.js'
 
@@ -65,6 +66,52 @@ export class FileService {
     const parentDir = path.dirname(target)
     const parent = parentDir === target ? null : parentDir
     return { path: target, parent, entries, roots: this.roots, freeBytes: null }
+  }
+
+  /**
+   * The newest files in the folders a person uses, so the phone can skip the folder walk.
+   * Only the home folders are read, two levels deep: a full disk scan would be slow and noisy.
+   */
+  async recent(limit = 12): Promise<FileEntry[]> {
+    const home = os.homedir()
+    const starts = ['Desktop', 'Downloads', 'Documents', 'Pictures', 'Videos', 'Music']
+      .map((name) => path.join(home, name))
+      .filter((dir) => fs.existsSync(dir))
+    const files: FileEntry[] = []
+    const walk = async (dir: string, level: number): Promise<void> => {
+      if (level > 2 || files.length > 4000) return
+      let names
+      try {
+        names = await fsp.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const dirent of names) {
+        if (files.length > 4000) return
+        if (dirent.name.startsWith('.')) continue
+        const full = path.join(dir, dirent.name)
+        if (dirent.isSymbolicLink()) continue
+        if (dirent.isDirectory()) {
+          await walk(full, level + 1)
+          continue
+        }
+        try {
+          const st = await fsp.stat(full)
+          files.push({
+            name: dirent.name,
+            path: full,
+            dir: false,
+            size: st.size,
+            mtime: st.mtimeMs,
+            ext: path.extname(dirent.name).toLowerCase(),
+          })
+        } catch {
+          /* a file that vanished during the scan is skipped */
+        }
+      }
+    }
+    for (const start of starts) await walk(start, 0)
+    return files.sort((a, b) => b.mtime - a.mtime).slice(0, Math.max(1, Math.min(limit, 50)))
   }
 
   async stat(input: string): Promise<FileEntry> {

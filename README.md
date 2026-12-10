@@ -3,7 +3,7 @@
 [![Live site](https://img.shields.io/badge/live-pcanywhere.vercel.app-2f7fe0)](https://pcanywhere.vercel.app)
 [![Release](https://img.shields.io/badge/release-1.0.0-3fb950)](https://pcanywhere.vercel.app/download)
 [![Platform](https://img.shields.io/badge/host-Windows%2011-0078D4)](#honest-limits)
-[![Tests](https://img.shields.io/badge/tests-13%2F13%20passing-3fb950)](docs/TESTING.md)
+[![Tests](https://img.shields.io/badge/tests-20%2F20%20passing-3fb950)](docs/TESTING.md)
 [![Downloads](https://img.shields.io/github/downloads/uzairahm014/pc-anywhere/total?label=downloads)](https://github.com/uzairahm014/pc-anywhere/releases)
 [![Stars](https://img.shields.io/github/stars/uzairahm014/pc-anywhere?label=stars)](https://github.com/uzairahm014/pc-anywhere/stargazers)
 [![Cost](https://img.shields.io/badge/price-free%20%C2%B7%20self--hosted-ffb020)](#what-it-does)
@@ -75,6 +75,11 @@ Built artifacts on this machine:
 | Mouse / keyboard | `SendInput` through a C# helper | Real, verified |
 | Clipboard | Win32 clipboard read/write, both directions from the phone | Real |
 | Screen picture | One JPEG of a display from `gdigrab`, 1600 px wide, about 130 KB | Real, no stream needed |
+| Send from the phone | Photos and files from the iPhone land in `Downloads\PC ANYWHERE` | Real, bytes verified |
+| Open on the PC | Paste a link, and the PC browser opens it: no shell, only http or https and real files | Real, refusals covered by a test |
+| Sound and media keys | Volume up, volume down, mute, play or pause, next and back, sent as real key presses | Real, covered by a test |
+| Live peek | A new screen picture every 2.5 s while the card is open, about 130 KB each | Real, no stream needed |
+| Newest files | The newest files in Desktop, Downloads, Documents and Pictures, one tap to the phone | Real |
 | Multiple displays | Monitors enumerated, one selected per stream | Real |
 | File manager | Browse, upload, download, rename, copy, move, delete, ZIP extract | Real |
 | Applications | Registry + Start menu listing, launch, close, winget install/uninstall | Real |

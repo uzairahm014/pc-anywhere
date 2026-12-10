@@ -290,6 +290,26 @@ static class Server
                 Native.Text(text);
                 return Json.Ok(id, "{\"length\":" + text.Length + "}");
             }
+            case "media":
+            {
+                string k = Json.Str(msg, "key") ?? "";
+                ushort vk;
+                bool extended = true;
+                switch (k)
+                {
+                    case "playpause": vk = 0xB3; break;
+                    case "next": vk = 0xB0; break;
+                    case "prev": vk = 0xB1; break;
+                    case "stop": vk = 0xB2; break;
+                    case "mute": vk = 0xAD; extended = false; break;
+                    case "volup": vk = 0xAF; extended = false; break;
+                    case "voldown": vk = 0xAE; extended = false; break;
+                    default: return Json.Err(id, "unknown media key: " + k);
+                }
+                Native.Key(vk, 0, true, extended);
+                Native.Key(vk, 0, false, extended);
+                return Json.Ok(id, "{\"key\":" + Json.Esc(k) + "}");
+            }
             case "clipboard.get":
                 return Json.Ok(id, "{\"text\":" + Json.Esc(Native.ClipboardGet()) + "}");
             case "clipboard.set":

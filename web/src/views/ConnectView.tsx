@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon, Logo } from '../components/Icon'
 import { AccessOff, isAccessOff } from '../components/AccessOff'
 import { Sheet } from '../components/Sheet'
 import { LiveCounter } from '../components/LiveCounter'
-import { api, saveSession, type Session } from '../lib/api'
-import { quality } from '../lib/format'
+import { api, saveSession, type FileEntry, type Session } from '../lib/api'
+import { bytes, quality, relativeTime } from '../lib/format'
 import type { HostState } from '../lib/useHost'
 import type { TabId } from '../App'
 
@@ -206,6 +206,17 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
   const [text, setText] = useState('')
   const [clipNote, setClipNote] = useState<string | null>(null)
   const [clipBusy, setClipBusy] = useState<'get' | 'set' | null>(null)
+  const [link, setLink] = useState('')
+  const [openBusy, setOpenBusy] = useState(false)
+  const [openNote, setOpenNote] = useState<string | null>(null)
+  const [sendNote, setSendNote] = useState<string | null>(null)
+  const [sendBusy, setSendBusy] = useState(false)
+  const [live, setLive] = useState(false)
+  const [mediaBusy, setMediaBusy] = useState<string | null>(null)
+  const [mediaNote, setMediaNote] = useState<string | null>(null)
+  const [recent, setRecent] = useState<FileEntry[] | null>(null)
+  const [recentNote, setRecentNote] = useState<string | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
 
   const takeShot = async () => {
     setShotBusy(true)
@@ -244,15 +255,123 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
     }
   }
 
+  // Live peek: ask for a new picture every few seconds. It is one small JPEG at a time, not a stream.
+  useEffect(() => {
+    if (!live) return
+    const timer = window.setInterval(() => {
+      void takeShot()
+    }, 2500)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live])
+
+  useEffect(() => {
+    void loadRecent()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const pressKey = async (key: string, label: string) => {
+    setMediaBusy(key)
+    try {
+      await api(session, '/api/media', { method: 'POST', body: JSON.stringify({ key }) })
+      setMediaNote(label)
+    } catch (err) {
+      setMediaNote((err as Error).message)
+    } finally {
+      setMediaBusy(null)
+    }
+  }
+
+  const loadRecent = async () => {
+    try {
+      const result = await api<{ entries: FileEntry[] }>(session, '/api/fs/recent?limit=8')
+      setRecent(result.entries)
+    } catch (err) {
+      setRecentNote((err as Error).message)
+    }
+  }
+
+  const downloadRecent = async (entry: FileEntry) => {
+    setRecentNote(`Getting ${entry.name}…`)
+    try {
+      const response = await fetch(`${session.base}/api/fs/download?path=${encodeURIComponent(entry.path)}`, {
+        headers: { authorization: `Bearer ${session.token}` },
+      })
+      if (!response.ok) throw new Error(`The PC refused ${entry.name} (${response.status})`)
+      const url = URL.createObjectURL(await response.blob())
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = entry.name
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 20_000)
+      setRecentNote(`${entry.name} saved`)
+    } catch (err) {
+      setRecentNote((err as Error).message)
+    }
+  }
+
+  const openOnPc = async () => {
+    setOpenBusy(true)
+    setOpenNote(null)
+    try {
+      const result = await api<{ opened: string }>(session, '/api/open', { method: 'POST', body: JSON.stringify({ target: link.trim() }) })
+      setOpenNote(`Opened on the PC: ${result.opened}`)
+    } catch (err) {
+      setOpenNote((err as Error).message)
+    } finally {
+      setOpenBusy(false)
+    }
+  }
+
+  const sendFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    setSendBusy(true)
+    setSendNote(null)
+    let done = 0
+    try {
+      for (const file of Array.from(files)) {
+        setSendNote(`Sending ${file.name} · ${done + 1} of ${files.length}`)
+        const response = await fetch(`${session.base}/api/send?name=${encodeURIComponent(file.name)}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${session.token}`, 'content-type': 'application/octet-stream' },
+          body: file,
+        })
+        if (!response.ok) throw new Error(`The PC refused ${file.name} (${response.status})`)
+        const result = (await response.json()) as { folder: string; bytes: number }
+        if (done + 1 === files.length) {
+          setSendNote(`${files.length === 1 ? file.name : `${files.length} files`} on the PC in ${result.folder}`)
+        }
+        done += 1
+      }
+    } catch (err) {
+      setSendNote((err as Error).message)
+    } finally {
+      setSendBusy(false)
+      if (fileInput.current) fileInput.current.value = ''
+    }
+  }
+
   return (
     <>
       <div className="card">
         <div className="card-head">
           <h2>PC screen</h2>
-          <button className="btn sm" onClick={() => void takeShot()} disabled={shotBusy}>
-            <Icon name="monitor" /> {shotBusy ? 'Taking…' : shot ? 'Again' : 'Take a picture'}
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className={`btn sm ${live ? 'primary' : ''}`} onClick={() => setLive(!live)}>
+              <Icon name="refresh" /> {live ? 'Live on' : 'Live'}
+            </button>
+            <button className="btn sm" onClick={() => void takeShot()} disabled={shotBusy}>
+              <Icon name="monitor" /> {!live && shotBusy ? 'Taking…' : shot ? 'Again' : 'Take a picture'}
+            </button>
+          </div>
         </div>
+        {live && (
+          <div className="tiny muted" style={{ marginBottom: 8 }}>
+            Live: one new picture every 2.5 seconds while this card is open. For a full video, use Connect now.
+          </div>
+        )}
         {shot ? (
           <>
             <img
@@ -300,6 +419,101 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
           </button>
         </div>
         {clipNote && <div className="tiny muted" style={{ marginTop: 8 }}>{clipNote}</div>}
+      </div>
+
+      <div className="card">
+        <h2>Sound and video on the PC</h2>
+        <div className="btn-row" style={{ marginBottom: 8 }}>
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void pressKey('voldown', 'Volume down')} disabled={mediaBusy !== null}>
+            Volume −
+          </button>
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void pressKey('mute', 'Mute pressed')} disabled={mediaBusy !== null}>
+            Mute
+          </button>
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void pressKey('volup', 'Volume up')} disabled={mediaBusy !== null}>
+            Volume +
+          </button>
+        </div>
+        <div className="btn-row">
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void pressKey('prev', 'Previous track')} disabled={mediaBusy !== null}>
+            <Icon name="arrow-left" /> Back
+          </button>
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void pressKey('playpause', 'Play or pause sent')} disabled={mediaBusy !== null}>
+            <Icon name="play" /> Play
+          </button>
+          <button className="btn sm" style={{ flex: 1 }} onClick={() => void pressKey('next', 'Next track')} disabled={mediaBusy !== null}>
+            Next <Icon name="arrow-right" />
+          </button>
+        </div>
+        <div className="tiny muted" style={{ marginTop: 8 }}>
+          These are the real volume and media keys of the PC. They act on whatever plays on the PC now.
+        </div>
+        {mediaNote && <div className="tiny muted" style={{ marginTop: 6 }}>{mediaNote}</div>}
+      </div>
+
+      <div className="card">
+        <h2>Open on the PC</h2>
+        <div className="field">
+          <input
+            className="input"
+            placeholder="https://youtube.com/watch?v=…"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="url"
+          />
+        </div>
+        <button className="btn sm block" onClick={() => void openOnPc()} disabled={openBusy || !link.trim()}>
+          <Icon name="arrow-right" /> {openBusy ? 'Opening…' : 'Open on the PC'}
+        </button>
+        <div className="tiny muted" style={{ marginTop: 8 }}>
+          Paste a video, article or map link. It opens in the browser on the PC, so the big screen shows it.
+        </div>
+        {openNote && <div className="tiny muted" style={{ marginTop: 8 }}>{openNote}</div>}
+      </div>
+
+      <div className="card">
+        <h2>Send from this iPhone</h2>
+        <div className="muted tiny" style={{ lineHeight: 1.7 }}>
+          Pick photos or files. They go to Downloads → PC ANYWHERE on the PC. A photo from the iPhone arrives as a
+          JPEG.
+        </div>
+        <input ref={fileInput} type="file" multiple hidden onChange={(e) => void sendFiles(e.target.files)} />
+        <button className="btn sm block" style={{ marginTop: 10 }} onClick={() => fileInput.current?.click()} disabled={sendBusy}>
+          <Icon name="upload" /> {sendBusy ? 'Sending…' : 'Choose photos or files'}
+        </button>
+        {sendNote && <div className="tiny muted" style={{ marginTop: 8 }}>{sendNote}</div>}
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>Newest files on the PC</h2>
+          <button className="btn sm" onClick={() => void loadRecent()}>
+            <Icon name="refresh" /> Refresh
+          </button>
+        </div>
+        {recent === null && <div className="tiny muted">Reading Desktop, Downloads, Documents and Pictures…</div>}
+        {recent?.length === 0 && <div className="tiny muted">No files in those folders yet.</div>}
+        {recent?.map((entry) => (
+          <button key={entry.path} className="list-row" onClick={() => void downloadRecent(entry)}>
+            <div className="row-icon">
+              <Icon name={entry.ext === '.jpg' || entry.ext === '.png' || entry.ext === '.jpeg' ? 'image' : entry.ext === '.mp4' || entry.ext === '.mov' ? 'video' : 'file'} />
+            </div>
+            <div className="grow" style={{ minWidth: 0 }}>
+              <div className="title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.name}</div>
+              <div className="meta">
+                {bytes(entry.size)} · {relativeTime(entry.mtime)}
+              </div>
+            </div>
+            <Icon name="download" className="muted" />
+          </button>
+        ))}
+        <div className="tiny muted" style={{ marginTop: 8 }}>
+          Tap a file to get it on this phone. For other folders, use Files.
+        </div>
+        {recentNote && <div className="tiny muted" style={{ marginTop: 6 }}>{recentNote}</div>}
       </div>
     </>
   )
