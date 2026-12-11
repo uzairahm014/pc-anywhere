@@ -6,7 +6,9 @@
 
 export type ActionGroup = 'Web' | 'Windows' | 'Window' | 'Editing' | 'Sound'
 
-type Common = { id: string; label: string; group: ActionGroup; hint: string; done: string }
+// A confirm text means the action needs a second tap. It is there for the actions that can
+// change or close what is open on the PC, so a brush of the phone screen cannot do it.
+type Common = { id: string; label: string; group: ActionGroup; hint: string; done: string; confirm?: string }
 
 export type PcAction = Common &
   (
@@ -25,13 +27,14 @@ const link = (id: string, label: string, target: string, hint: string): PcAction
   done: `Opened ${label} on the PC`,
 })
 
-const key = (id: string, label: string, keys: string[], group: ActionGroup, hint: string): PcAction => ({
+const key = (id: string, label: string, keys: string[], group: ActionGroup, hint: string, confirm?: string): PcAction => ({
   id,
   label,
   group,
   hint,
   kind: 'keys',
   keys,
+  confirm,
   done: `${hint} sent to the PC`,
 })
 
@@ -74,7 +77,7 @@ export const ACTIONS: PcAction[] = [
   key('notify', 'Notifications', ['Win', 'N'], 'Windows', 'Win + N'),
   key('search', 'Windows search', ['Win', 'S'], 'Windows', 'Win + S'),
   key('widgets', 'Widgets', ['Win', 'W'], 'Windows', 'Win + W'),
-  key('lock', 'Lock the PC', ['Win', 'L'], 'Windows', 'Win + L'),
+  key('lock', 'Lock the PC', ['Win', 'L'], 'Windows', 'Win + L', 'Tap Lock the PC again to lock the screen.'),
   key('snapleft', 'Snap left', ['Win', 'ArrowLeft'], 'Windows', 'Win + Left'),
   key('snapright', 'Snap right', ['Win', 'ArrowRight'], 'Windows', 'Win + Right'),
 
@@ -89,14 +92,14 @@ export const ACTIONS: PcAction[] = [
   // Text and tabs.
   key('copy', 'Copy', ['Ctrl', 'C'], 'Editing', 'Ctrl + C'),
   key('paste', 'Paste', ['Ctrl', 'V'], 'Editing', 'Ctrl + V'),
-  key('cut', 'Cut', ['Ctrl', 'X'], 'Editing', 'Ctrl + X'),
+  key('cut', 'Cut', ['Ctrl', 'X'], 'Editing', 'Ctrl + X', 'Tap Cut again to cut the selected text on the PC.'),
   key('undo', 'Undo', ['Ctrl', 'Z'], 'Editing', 'Ctrl + Z'),
   key('redo', 'Redo', ['Ctrl', 'Y'], 'Editing', 'Ctrl + Y'),
   key('selectall', 'Select all', ['Ctrl', 'A'], 'Editing', 'Ctrl + A'),
   key('save', 'Save', ['Ctrl', 'S'], 'Editing', 'Ctrl + S'),
   key('find', 'Find on the page', ['Ctrl', 'F'], 'Editing', 'Ctrl + F'),
   key('newtab', 'New tab', ['Ctrl', 'T'], 'Editing', 'Ctrl + T'),
-  key('closetab', 'Close tab', ['Ctrl', 'W'], 'Editing', 'Ctrl + W'),
+  key('closetab', 'Close tab', ['Ctrl', 'W'], 'Editing', 'Ctrl + W', 'Tap Close tab again to close the tab in front on the PC.'),
   key('print', 'Print', ['Ctrl', 'P'], 'Editing', 'Ctrl + P'),
   // Tested on the real PC: a bare Print Screen copies nothing on Windows 11, because the key now
   // opens the Snipping Tool. Win + Print Screen always writes a full screenshot to Pictures, so

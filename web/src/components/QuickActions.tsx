@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Icon } from './Icon'
 import { api, type Session } from '../lib/api'
 import { ACTION_GROUPS, ACTIONS, type PcAction } from '../lib/actions'
@@ -12,6 +12,15 @@ export function QuickActions({ session }: { session: Session }) {
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  // The action that waits for its second tap. It clears itself, so a tap in the pocket
+  // cannot stay ready for the next tap on the phone.
+  const [armed, setArmed] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!armed) return
+    const timer = setTimeout(() => setArmed(null), 6000)
+    return () => clearTimeout(timer)
+  }, [armed])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -26,6 +35,13 @@ export function QuickActions({ session }: { session: Session }) {
   )
 
   const run = async (action: PcAction) => {
+    // Cut, Close tab and Lock the PC take two taps. The first tap only asks.
+    if (action.confirm && armed !== action.id) {
+      setArmed(action.id)
+      setNote(action.confirm)
+      return
+    }
+    setArmed(null)
     setBusy(action.id)
     setNote(null)
     try {
@@ -83,19 +99,20 @@ export function QuickActions({ session }: { session: Session }) {
                 {group.items.map((action) => (
                   <button
                     key={action.id}
-                    className="btn sm"
+                    className={`btn sm${armed === action.id ? ' primary' : ''}`}
                     onClick={() => void run(action)}
                     disabled={busy !== null}
-                    title={action.hint}
+                    title={action.confirm ?? action.hint}
                   >
-                    {busy === action.id ? 'Sending…' : action.label}
+                    {busy === action.id ? 'Sending…' : armed === action.id ? `Tap again: ${action.label}` : action.label}
                   </button>
                 ))}
               </div>
             </div>
           ))}
           <div className="tiny muted" style={{ marginTop: 10 }}>
-            {shown.length} of 50 actions. The keys go to the window that has focus on the PC.
+            {shown.length} of 50 actions. The keys go to the window that has focus on the PC. Cut, Close tab and
+            Lock the PC ask for a second tap.
           </div>
         </>
       )}
