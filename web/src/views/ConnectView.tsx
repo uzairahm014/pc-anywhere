@@ -4,6 +4,7 @@ import { AccessOff, isAccessOff } from '../components/AccessOff'
 import { Sheet } from '../components/Sheet'
 import { LiveCounter } from '../components/LiveCounter'
 import { PcTools } from '../components/PcTools'
+import { QuickActions } from '../components/QuickActions'
 import { api, saveSession, type FileEntry, type Session, type SystemInfo } from '../lib/api'
 import { bytes, quality, relativeTime } from '../lib/format'
 import type { HostState } from '../lib/useHost'
@@ -153,6 +154,7 @@ export function ConnectView({
       {!accessOff && (
         <QuickTools session={host.session} monitor={monitor} monitors={monitors} onMonitorChange={setMonitor} />
       )}
+      {!accessOff && <QuickActions session={host.session} />}
       {!accessOff && <PcTools session={host.session} monitor={monitor} />}
 
       <div className="card">
