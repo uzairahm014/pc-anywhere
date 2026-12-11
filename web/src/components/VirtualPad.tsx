@@ -6,8 +6,8 @@ type Input = ReturnType<typeof useRemote>['input']
 /**
  * A gamepad on the phone screen. It sends real key presses to the PC, so it works in any game
  * that takes a keyboard: A is Enter, B is Esc, X is Space, Y is Tab, the stick and the D-pad are
- * the arrow keys. The size follows the screen (vmin and the safe areas), so it fits a small
- * phone and a tablet in both directions.
+ * the arrow keys, L2 and R2 hold Shift and Ctrl, and LMB and RMB click the mouse. The size follows
+ * the screen (vmin and the safe areas), so it fits a small phone and a tablet in both directions.
  *
  * The stick has eight directions. A push to a corner holds two arrows at the same time, so a game
  * can move on a diagonal. Both arrows go up when the finger lifts.
@@ -144,13 +144,33 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
 
       <div className="pad-center">
         <button className="pad-key small" onClick={onClose}>Hide pad</button>
-        <div className="pad-hint">Keys go to the window in front on the PC</div>
+        <div className="pad-hint">Keys and clicks go to the window in front on the PC</div>
       </div>
 
       <div className="pad-side pad-right">
+        <div className="pad-triggers">
+          <button className="pad-key" aria-label="Left trigger, Shift" {...hold('Shift')}>L2</button>
+          <button className="pad-key" aria-label="Right trigger, Ctrl" {...hold('Ctrl')}>R2</button>
+        </div>
         <div className="pad-bumpers">
-          <button className="pad-key" aria-label="Left bumper" {...hold('Q')}>L1</button>
-          <button className="pad-key" aria-label="Right bumper" {...hold('E')}>R1</button>
+          <button className="pad-key" aria-label="Left bumper, Q" {...hold('Q')}>L1</button>
+          <button className="pad-key" aria-label="Right bumper, E" {...hold('E')}>R1</button>
+        </div>
+        <div className="pad-mouse">
+          <button
+            className="pad-key"
+            aria-label="Left click"
+            onClick={() => input.button('left', 'click')}
+          >
+            LMB
+          </button>
+          <button
+            className="pad-key"
+            aria-label="Right click"
+            onClick={() => input.button('right', 'click')}
+          >
+            RMB
+          </button>
         </div>
         <div className="pad-face">
           <button className="pad-key y" aria-label="Y" {...hold('Tab')}>Y</button>

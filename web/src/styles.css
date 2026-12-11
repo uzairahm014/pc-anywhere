@@ -1294,12 +1294,16 @@ code {
   grid-area: 3 / 2;
 }
 
-.pad-bumpers {
+.pad-bumpers,
+.pad-triggers,
+.pad-mouse {
   display: flex;
   gap: var(--pad-gap);
 }
 
-.pad-bumpers .pad-key {
+.pad-bumpers .pad-key,
+.pad-triggers .pad-key,
+.pad-mouse .pad-key {
   width: calc(var(--pad-key) * 1.2);
   height: calc(var(--pad-key) * 0.52);
   border-radius: 12px;
