@@ -78,6 +78,7 @@ Built artifacts on this machine:
 | Send from the phone | Photos and files from the iPhone land in `Downloads\PC ANYWHERE` | Real, bytes verified |
 | Open on the PC | Paste a link, and the PC browser opens it: no shell, only http or https and real files | Real, refusals covered by a test |
 | One-tap actions | 50 buttons on the Connect screen: 12 sites on the PC browser, 34 Windows keys and 4 sound keys, with a search box. The card starts closed. Cut, Close tab and Lock the PC ask for a second tap | Real. All 50 were checked against a logging stub. On the real PC these were pressed: Show desktop, Run, Windows search, Task view, PC settings, Files, Save a screenshot, Close tab, Paste, Undo, Clipboard panel, Widgets, the snip overlay, Task Manager, Snap left, Snap right, Switch app, Minimize, Full screen, New tab, Find on the page and the two volume keys. A bare Print Screen did nothing on Windows 11, so that button now sends Win + Print Screen. The rest are not claimed: see `docs/TESTING.md` |
+| Stay awake | While a desktop is open, the phone asks the browser to keep the screen on, so it does not sleep in the middle of a game or a copy. Closing the desktop gives the lock back | Real in Chromium: the page asked for one screen lock when the desktop opened and gave it back when the desktop closed. Not tried on an iPhone, which may refuse the lock when the battery is low |
 | Virtual gamepad | A pad on the phone screen: stick, D-pad, A, B, X, Y, L1/R1, L2/R2 and two mouse buttons. It sends real key presses (A is Enter, B is Esc, X is Space, Y is Tab, L1/R1 are Q and E, L2/R2 hold Shift and Ctrl, the stick and the D-pad are the arrow keys) and real mouse clicks. The stick has eight ways to point, so a push to a corner moves on a diagonal. The size follows the screen, so it fits a phone or a tablet in both directions | Real. The keys were recorded from the page: A sent Enter, B sent Esc, the D-pad sent an arrow, the stick sent an arrow, L2 sent Shift, R2 sent Ctrl, LMB and RMB sent a left and a right click. A push of the stick to the top right sent Up and Right as two keys down, then both up when the finger lifted. All 16 controls stayed inside a 430×932 and a 932×430 screen and above the bar. The messages were blocked in that check, so nothing was typed or clicked on the PC |
 | Share a screen | A one-time code and a link, so a second phone, tablet or laptop can pair and watch the same display. The other device gets its own token, and you can remove it in Settings | Real. The code and the link came from the host. A second device was not here to watch |
 | Sound and media keys | Volume up, volume down, mute, play or pause, next and back, sent as real key presses | Real, covered by a test |
@@ -160,6 +161,9 @@ These are real constraints, not missing features that were forgotten:
 9. **Sleep stops remote access.** Wake-on-LAN is not implemented.
 10. **Adaptive bitrate is coarse.** NVENC cannot change bitrate mid-stream, so the host restarts the
     encoder with a new bitrate at most every 6 seconds. That is a short visual hiccup.
+11. **The screen lock can be refused.** While a desktop is open, the page asks the browser to keep
+    the phone screen on. iOS and Android drop that lock when the page goes to the background or
+    the battery is low, so the screen can still sleep. Nothing breaks when that happens.
 
 Full detail: `docs/LIMITS.md`. Security model: `docs/SECURITY.md`. Deploy: `docs/DEPLOY.md`.
 

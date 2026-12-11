@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { VirtualPad } from './VirtualPad'
 import { normalizePoint, useRemote, type RemoteOptions } from '../lib/remote'
+import { keepScreenOn } from '../lib/wakeLock'
 import type { Session } from '../lib/api'
 import { bytes } from '../lib/format'
 
@@ -44,6 +45,9 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.base])
+
+  // The phone must not sleep in the middle of a game or a copy.
+  useEffect(() => keepScreenOn(), [])
 
   useEffect(() => {
     const video = videoRef.current
