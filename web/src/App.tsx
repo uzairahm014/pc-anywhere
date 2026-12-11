@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Icon, Logo, type IconName } from './components/Icon'
 import { Viewer } from './components/Viewer'
 import { AccessOff, isAccessOff } from './components/AccessOff'
+import { ShareScreen } from './components/ShareScreen'
 import { useHost } from './lib/useHost'
 import type { RemoteOptions } from './lib/remote'
 import { ConnectView } from './views/ConnectView'
@@ -183,6 +184,8 @@ function DesktopTab({ host, onOpen }: { host: ReturnType<typeof useHost>; onOpen
           ))}
         </div>
       </div>
+
+      {host.session && <ShareScreen session={host.session} monitors={monitors} />}
 
       <div className="card plain">
         <h2>Controls</h2>

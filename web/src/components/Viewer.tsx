@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
+import { VirtualPad } from './VirtualPad'
 import { normalizePoint, useRemote, type RemoteOptions } from '../lib/remote'
 import type { Session } from '../lib/api'
 import { bytes } from '../lib/format'
@@ -20,6 +21,7 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
   const remote = useRemote(session, options)
   const [compact, setCompact] = useState(true)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [padOpen, setPadOpen] = useState(Boolean(gaming))
   const [trackpad, setTrackpad] = useState(!gaming)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 })
@@ -307,6 +309,9 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
         <button className={`icon-btn ${keyboardOpen ? 'active' : ''}`} onClick={() => setKeyboardOpen((k) => !k)} aria-label="Keyboard">
           <Icon name="keyboard" />
         </button>
+        <button className={`icon-btn ${padOpen ? 'active' : ''}`} onClick={() => setPadOpen((p) => !p)} aria-label="Gamepad">
+          <Icon name="gamepad" />
+        </button>
         <button className="icon-btn" onClick={() => void pasteToPc()} aria-label="Paste">
           <Icon name="clipboard" />
         </button>
@@ -332,6 +337,8 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
           Copied from PC
         </div>
       )}
+
+      {padOpen && <VirtualPad input={remote.input} onClose={() => setPadOpen(false)} />}
 
       {keyboardOpen && (
         <div className="keyboard-bar">
