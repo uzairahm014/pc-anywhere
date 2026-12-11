@@ -8,10 +8,28 @@ type Input = ReturnType<typeof useRemote>['input']
  * that takes a keyboard: A is Enter, B is Esc, X is Space, Y is Tab, the stick and the D-pad are
  * the arrow keys. The size follows the screen (vmin and the safe areas), so it fits a small
  * phone and a tablet in both directions.
+ *
+ * The stick has eight directions. A push to a corner holds two arrows at the same time, so a game
+ * can move on a diagonal. Both arrows go up when the finger lifts.
  */
+
+/** The arrows for each of the eight ways the stick can point, counted from the right, clockwise. */
+const SECTORS: Record<number, string[]> = {
+  0: ['Right'],
+  1: ['Right', 'Down'],
+  2: ['Down'],
+  3: ['Left', 'Down'],
+  4: ['Left'],
+  [-1]: ['Right', 'Up'],
+  [-2]: ['Up'],
+  [-3]: ['Left', 'Up'],
+  [-4]: ['Left'],
+}
+
 export function VirtualPad({ input, onClose }: { input: Input; onClose: () => void }) {
   const held = useRef(new Set<string>())
-  const stickKey = useRef<string | null>(null)
+  const stickKeys = useRef<string[]>([])
+  const pointers = useRef(new Set<number>())
   const stickRef = useRef<HTMLDivElement | null>(null)
   const [knob, setKnob] = useState({ x: 0, y: 0 })
 
@@ -27,20 +45,28 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
   }
   const releaseAll = () => {
     for (const key of [...held.current]) release(key)
-    stickKey.current = null
+    stickKeys.current = []
     setKnob({ x: 0, y: 0 })
   }
 
-  // A finger that lifts outside the button must not leave a key held down on the PC.
+  // A finger that lifts outside the button must not leave a key held down on the PC. The keys stay
+  // down while another finger still touches the pad, so a diagonal is not lost.
   useEffect(() => {
-    const stop = () => releaseAll()
+    const stop = (event: PointerEvent) => {
+      pointers.current.delete(event.pointerId)
+      if (pointers.current.size === 0) releaseAll()
+    }
+    const clear = () => {
+      pointers.current.clear()
+      releaseAll()
+    }
     window.addEventListener('pointerup', stop)
     window.addEventListener('pointercancel', stop)
-    window.addEventListener('blur', stop)
+    window.addEventListener('blur', clear)
     return () => {
       window.removeEventListener('pointerup', stop)
       window.removeEventListener('pointercancel', stop)
-      window.removeEventListener('blur', stop)
+      window.removeEventListener('blur', clear)
       releaseAll()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,20 +86,21 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
     }
     setKnob({ x: dx, y: dy })
     const dead = radius * 0.35
-    let next: string | null = null
+    let next: string[] = []
     if (Math.hypot(dx, dy) > dead) {
-      next = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up'
+      const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4))
+      next = SECTORS[sector] ?? []
     }
-    if (next !== stickKey.current) {
-      if (stickKey.current) release(stickKey.current)
-      if (next) press(next)
-      stickKey.current = next
-    }
+    const before = stickKeys.current
+    if (before.length === next.length && before.every((key) => next.includes(key))) return
+    // Up, down, left and right are separate keys, so the stick can hold two arrows at once.
+    for (const key of before) if (!next.includes(key)) release(key)
+    for (const key of next) if (!before.includes(key)) press(key)
+    stickKeys.current = next
   }
 
   const stickEnd = () => {
-    if (stickKey.current) release(stickKey.current)
-    stickKey.current = null
+    stickKeys.current = []
     setKnob({ x: 0, y: 0 })
   }
 
@@ -81,6 +108,7 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
     onPointerDown: (event: React.PointerEvent) => {
       event.preventDefault()
       ;(event.target as HTMLElement).setPointerCapture?.(event.pointerId)
+      pointers.current.add(event.pointerId)
       press(key)
     },
     onPointerUp: () => release(key),
@@ -97,6 +125,7 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
           onPointerDown={(event) => {
             event.preventDefault()
             ;(event.target as HTMLElement).setPointerCapture?.(event.pointerId)
+            pointers.current.add(event.pointerId)
             stickMove(event)
           }}
           onPointerMove={(event) => {
