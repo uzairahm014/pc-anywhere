@@ -13,18 +13,17 @@ type Input = ReturnType<typeof useRemote>['input']
  * can move on a diagonal. Both arrows go up when the finger lifts.
  */
 
-/** The arrows for each of the eight ways the stick can point, counted from the right, clockwise. */
-const SECTORS: Record<number, string[]> = {
-  0: ['Right'],
-  1: ['Right', 'Down'],
-  2: ['Down'],
-  3: ['Left', 'Down'],
-  4: ['Left'],
-  [-1]: ['Right', 'Up'],
-  [-2]: ['Up'],
-  [-3]: ['Left', 'Up'],
-  [-4]: ['Left'],
-}
+/** One row for each of the eight ways the stick can point, from the right, clockwise. */
+const ARROWS: string[][] = [
+  ['Right'],
+  ['Right', 'Down'],
+  ['Down'],
+  ['Left', 'Down'],
+  ['Left'],
+  ['Left', 'Up'],
+  ['Up'],
+  ['Right', 'Up'],
+]
 
 export function VirtualPad({ input, onClose }: { input: Input; onClose: () => void }) {
   const held = useRef(new Set<string>())
@@ -80,20 +79,17 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
     let dx = event.clientX - (rect.left + rect.width / 2)
     let dy = event.clientY - (rect.top + rect.height / 2)
     const distance = Math.hypot(dx, dy)
-    if (distance > radius && distance > 0) {
+    if (distance > radius) {
       dx = (dx / distance) * radius
       dy = (dy / distance) * radius
     }
     setKnob({ x: dx, y: dy })
+    // Eight ways to point, 45° apart. Past the dead zone a push always picks one row.
     const dead = radius * 0.35
-    let next: string[] = []
-    if (Math.hypot(dx, dy) > dead) {
-      const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4))
-      next = SECTORS[sector] ?? []
-    }
+    const next =
+      distance > dead ? ARROWS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8] : []
+    // A key already down stays down, so a move from one corner to the next keeps one arrow held.
     const before = stickKeys.current
-    if (before.length === next.length && before.every((key) => next.includes(key))) return
-    // Up, down, left and right are separate keys, so the stick can hold two arrows at once.
     for (const key of before) if (!next.includes(key)) release(key)
     for (const key of next) if (!before.includes(key)) press(key)
     stickKeys.current = next
