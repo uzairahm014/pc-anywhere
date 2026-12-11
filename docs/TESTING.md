@@ -52,6 +52,8 @@ runs the suite.
 | New cards fit 430 px | Chromium viewport 430×932 on the dev server, paired to a live host | Every card fits, `scrollWidth` equals `innerWidth`, no sideways scroll |
 | Live starts one capture at a time | `fetch` wrapped in the page, Live on, six taps on Take a picture | `max` in flight 1, two captures in total, no ffmpeg left behind |
 | Live pauses on a hidden tab | `document.hidden` forced true, then false | Note says paused, no new capture; going visible captures again at once |
+| Display picker fits 430 px | Chromium viewport 430×932. This PC has one display, so a second display was fed by a `fetch` stub | The picker sits under the PC screen head, `scrollWidth` equals `innerWidth` (430), the select is 365 px wide |
+| The picker reaches the picture, Live and the tap | Display 2 chosen, then Take a picture, Live on, then one tap on the picture | `/api/screen?monitor=1` for the picture, `monitor=1` on every Live tick, and `{"monitor":1}` in the click body. This PC has one display, so the host falls back to it and both pictures show the same screen |
 
 ## Manual checks performed
 

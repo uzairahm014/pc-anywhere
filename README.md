@@ -74,7 +74,7 @@ Built artifacts on this machine:
 | Audio | WASAPI loopback, Opus 160 kbps stereo | Real, verified with `volumedetect` |
 | Mouse / keyboard | `SendInput` through a C# helper | Real, verified |
 | Clipboard | Win32 clipboard read/write, both directions from the phone | Real |
-| Screen picture | One JPEG of a display from `gdigrab`, 1600 px wide, about 130 KB | Real, no stream needed |
+| Screen picture | One JPEG of the display you pick from `gdigrab`, 1600 px wide, about 130 KB | Real, no stream needed |
 | Send from the phone | Photos and files from the iPhone land in `Downloads\PC ANYWHERE` | Real, bytes verified |
 | Open on the PC | Paste a link, and the PC browser opens it: no shell, only http or https and real files | Real, refusals covered by a test |
 | Sound and media keys | Volume up, volume down, mute, play or pause, next and back, sent as real key presses | Real, covered by a test |
@@ -93,7 +93,7 @@ Built artifacts on this machine:
 | Wallpaper | A photo from the phone becomes the PC wallpaper | Real, through the helper |
 | Recycle Bin | Empty it from the phone, after a confirm | Real |
 | Newest files | The newest files in Desktop, Downloads, Documents and Pictures, one tap to the phone | Real |
-| Multiple displays | Monitors enumerated, one selected per stream | Real |
+| Multiple displays | Monitors enumerated. The Connect screen picks a display for the picture, Live and taps; each stream picks its own | Real. The picker was checked with a second display fed by a page stub, because this PC has one display |
 | File manager | Browse, upload, download, rename, copy, move, delete, ZIP extract | Real |
 | Applications | Registry + Start menu listing, launch, close, winget install/uninstall | Real |
 | Terminal | Persistent PowerShell/CMD, output, stop, elevated via UAC | Real (no PTY) |

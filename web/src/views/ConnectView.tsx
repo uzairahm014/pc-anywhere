@@ -4,7 +4,7 @@ import { AccessOff, isAccessOff } from '../components/AccessOff'
 import { Sheet } from '../components/Sheet'
 import { LiveCounter } from '../components/LiveCounter'
 import { PcTools } from '../components/PcTools'
-import { api, saveSession, type FileEntry, type Session } from '../lib/api'
+import { api, saveSession, type FileEntry, type Session, type SystemInfo } from '../lib/api'
 import { bytes, quality, relativeTime } from '../lib/format'
 import type { HostState } from '../lib/useHost'
 import type { TabId } from '../App'
@@ -19,6 +19,15 @@ export function ConnectView({
   onTab: (tab: TabId) => void
 }) {
   const [pairOpen, setPairOpen] = useState(false)
+  // The display the picture, Live and taps use. Start on the main display, and follow the
+  // PC if that display goes away.
+  const monitors = host.system?.monitors ?? []
+  const [monitor, setMonitor] = useState(0)
+  useEffect(() => {
+    if (monitors.length === 0) return
+    if (monitors.some((m) => m.index === monitor)) return
+    setMonitor(monitors.find((m) => m.primary)?.index ?? monitors[0].index)
+  }, [monitors, monitor])
 
   if (!host.session) {
     return (
@@ -141,8 +150,10 @@ export function ConnectView({
         </div>
       </div>
 
-      {!accessOff && <QuickTools session={host.session} monitor={host.system?.monitors[0]?.index ?? 0} />}
-      {!accessOff && <PcTools session={host.session} monitor={host.system?.monitors[0]?.index ?? 0} />}
+      {!accessOff && (
+        <QuickTools session={host.session} monitor={monitor} monitors={monitors} onMonitorChange={setMonitor} />
+      )}
+      {!accessOff && <PcTools session={host.session} monitor={monitor} />}
 
       <div className="card">
         <h2>Machine</h2>
@@ -201,7 +212,17 @@ export function ConnectView({
 type ScreenShot = { image: string; width: number; height: number; bytes: number; at: number }
 
 /** Two things the phone cannot get on its own: a look at the PC screen, and the PC clipboard. */
-function QuickTools({ session, monitor }: { session: Session; monitor: number }) {
+function QuickTools({
+  session,
+  monitor,
+  monitors,
+  onMonitorChange,
+}: {
+  session: Session
+  monitor: number
+  monitors: SystemInfo['monitors']
+  onMonitorChange: (index: number) => void
+}) {
   const [shot, setShot] = useState<ScreenShot | null>(null)
   const [shotBusy, setShotBusy] = useState(false)
   const [shotError, setShotError] = useState<string | null>(null)
@@ -226,19 +247,34 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
   // One capture at a time. A new tap waits for the picture in flight instead of
   // starting a second ffmpeg process on the PC.
   const shotBusyRef = useRef(false)
-  const takeShot = async () => {
+  // A picture for a display the phone has left must not replace the new display's picture.
+  const monitorRef = useRef(monitor)
+  monitorRef.current = monitor
+  const takeShot = async (which = monitor) => {
     if (shotBusyRef.current) return
     shotBusyRef.current = true
     setShotBusy(true)
     setShotError(null)
     try {
-      setShot(await api<ScreenShot>(session, `/api/screen?monitor=${monitor}`))
+      const next = await api<ScreenShot>(session, `/api/screen?monitor=${which}`)
+      if (monitorRef.current === which) setShot(next)
     } catch (err) {
       setShotError((err as Error).message)
     } finally {
       shotBusyRef.current = false
       setShotBusy(false)
     }
+  }
+
+  const changeMonitor = (index: number) => {
+    if (index === monitor) return
+    // The old picture belongs to the old display, so drop it and take a new one.
+    monitorRef.current = index
+    onMonitorChange(index)
+    setShot(null)
+    setShotError(null)
+    setClickNote(null)
+    if (!live) void takeShot(index)
   }
 
   const clickAt = async (event: React.MouseEvent<HTMLImageElement>) => {
@@ -292,7 +328,7 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
         return
       }
       setLivePaused(false)
-      void takeShot()
+      void takeShot(monitor)
     }
     const timer = window.setInterval(tick, 2500)
     const onVisible = () => {
@@ -410,6 +446,24 @@ function QuickTools({ session, monitor }: { session: Session; monitor: number })
             </button>
           </div>
         </div>
+        {monitors.length > 1 && (
+          <div className="field" style={{ marginBottom: 10 }}>
+            <label htmlFor="pca-display">Display</label>
+            <select
+              id="pca-display"
+              className="select"
+              value={monitor}
+              onChange={(e) => changeMonitor(Number(e.target.value))}
+            >
+              {monitors.map((m) => (
+                <option key={m.index} value={m.index}>
+                  Display {m.index + 1} · {m.width}×{m.height}{m.primary ? ' (main)' : ''}
+                </option>
+              ))}
+            </select>
+            <div className="tiny muted">The picture, Live and taps use this display.</div>
+          </div>
+        )}
         {live && (
           <div className="tiny muted" style={{ marginBottom: 8 }}>
             {livePaused
