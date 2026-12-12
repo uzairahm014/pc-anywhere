@@ -291,4 +291,132 @@ export const ACTIONS: PcAction[] = [
   key('altspace', 'Window menu', ['Alt', 'Space'], 'Window', 'Alt + Space'),
 ]
 
+/**
+ * The next hundred, kept out of the Connect card so it stays short. These live in their own
+ * searchable sheet, reachable with one small button. Same three routes, same one tap.
+ */
+export const EXTRA_ACTIONS: PcAction[] = [
+  // News and reading.
+  link('x-bbc', 'BBC News', 'https://www.bbc.co.uk/news', 'world news'),
+  link('x-cnn', 'CNN', 'https://www.cnn.com', 'news'),
+  link('x-reuters', 'Reuters', 'https://www.reuters.com', 'news'),
+  link('x-apnews', 'AP News', 'https://apnews.com', 'news'),
+  link('x-guardian', 'The Guardian', 'https://www.theguardian.com', 'news'),
+  link('x-nytimes', 'New York Times', 'https://www.nytimes.com', 'news'),
+  link('x-wapo', 'Washington Post', 'https://www.washingtonpost.com', 'news'),
+  link('x-aljazeera', 'Al Jazeera', 'https://www.aljazeera.com', 'news'),
+  link('x-npr', 'NPR', 'https://www.npr.org', 'news and radio'),
+  link('x-gnews', 'Google News', 'https://news.google.com', 'every news source'),
+
+  // Technology.
+  link('x-verge', 'The Verge', 'https://www.theverge.com', 'technology news'),
+  link('x-ars', 'Ars Technica', 'https://arstechnica.com', 'technology news'),
+  link('x-hn', 'Hacker News', 'https://news.ycombinator.com', 'what developers read'),
+  link('x-techcrunch', 'TechCrunch', 'https://techcrunch.com', 'startups'),
+  link('x-wired', 'Wired', 'https://www.wired.com', 'technology stories'),
+  link('x-engadget', 'Engadget', 'https://www.engadget.com', 'gadgets'),
+
+  // Sport.
+  link('x-espn', 'ESPN', 'https://www.espn.com', 'sport news and scores'),
+  link('x-bbcsport', 'BBC Sport', 'https://www.bbc.com/sport', 'sport news'),
+  link('x-skysports', 'Sky Sports', 'https://www.skysports.com', 'sport news'),
+  link('x-cricinfo', 'ESPNcricinfo', 'https://www.espncricinfo.com', 'cricket scores'),
+
+  // Shopping.
+  link('x-aliexpress', 'AliExpress', 'https://www.aliexpress.com', 'cheap goods'),
+  link('x-walmart', 'Walmart', 'https://www.walmart.com', 'shopping'),
+  link('x-target', 'Target', 'https://www.target.com', 'shopping'),
+  link('x-etsy', 'Etsy', 'https://www.etsy.com', 'handmade goods'),
+  link('x-ikea', 'IKEA', 'https://www.ikea.com', 'furniture'),
+  link('x-argos', 'Argos', 'https://www.argos.co.uk', 'shopping in the UK'),
+  link('x-flipkart', 'Flipkart', 'https://www.flipkart.com', 'shopping in India'),
+
+  // Learning.
+  link('x-khan', 'Khan Academy', 'https://www.khanacademy.org', 'free lessons'),
+  link('x-coursera', 'Coursera', 'https://www.coursera.org', 'courses'),
+  link('x-edx', 'edX', 'https://www.edx.org', 'courses'),
+  link('x-duolingo', 'Duolingo', 'https://www.duolingo.com', 'languages'),
+  link('x-brilliant', 'Brilliant', 'https://brilliant.org', 'maths and science'),
+  link('x-codecademy', 'Codecademy', 'https://www.codecademy.com', 'code lessons'),
+  link('x-freecodecamp', 'freeCodeCamp', 'https://www.freecodecamp.org', 'free code lessons'),
+  link('x-w3schools', 'W3Schools', 'https://www.w3schools.com', 'web reference'),
+  link('x-leetcode', 'LeetCode', 'https://leetcode.com', 'code puzzles'),
+
+  // Work tools.
+  link('x-sheets', 'Google Sheets', 'https://sheets.google.com', 'spreadsheets'),
+  link('x-slides', 'Google Slides', 'https://slides.google.com', 'presentations'),
+  link('x-gforms', 'Google Forms', 'https://forms.google.com', 'forms'),
+  link('x-canva', 'Canva', 'https://www.canva.com', 'pictures and posters'),
+  link('x-figma', 'Figma', 'https://www.figma.com', 'design'),
+  link('x-excalidraw', 'Excalidraw', 'https://excalidraw.com', 'a quick drawing'),
+  link('x-speedtest', 'Speedtest', 'https://www.speedtest.net', 'the link speed'),
+  link('x-wayback', 'Wayback Machine', 'https://web.archive.org', 'old pages'),
+  link('x-archive', 'archive.today', 'https://archive.ph', 'a page as it was'),
+
+  // Travel and food.
+  link('x-flights', 'Google Flights', 'https://www.google.com/travel/flights', 'flight prices'),
+  link('x-skyscanner', 'Skyscanner', 'https://www.skyscanner.net', 'flight prices'),
+  link('x-expedia', 'Expedia', 'https://www.expedia.com', 'trips'),
+  link('x-tripadvisor', 'TripAdvisor', 'https://www.tripadvisor.com', 'places and reviews'),
+  link('x-uber', 'Uber', 'https://www.uber.com', 'a ride'),
+  link('x-allrecipes', 'Allrecipes', 'https://www.allrecipes.com', 'recipes'),
+  link('x-goodfood', 'BBC Good Food', 'https://www.bbcgoodfood.com', 'recipes'),
+  link('x-ubereats', 'Uber Eats', 'https://www.ubereats.com', 'food delivered'),
+  link('x-deliveroo', 'Deliveroo', 'https://deliveroo.co.uk', 'food delivered'),
+  link('x-dominos', "Domino's", 'https://www.dominos.com', 'pizza'),
+
+  // Film, music and social.
+  link('x-letterboxd', 'Letterboxd', 'https://letterboxd.com', 'film lists'),
+  link('x-rottentomatoes', 'Rotten Tomatoes', 'https://www.rottentomatoes.com', 'film ratings'),
+  link('x-vimeo', 'Vimeo', 'https://vimeo.com', 'videos'),
+  link('x-plex', 'Plex', 'https://app.plex.tv', 'your own media'),
+  link('x-tubi', 'Tubi', 'https://tubitv.com', 'free films'),
+  link('x-threads', 'Threads', 'https://www.threads.net', 'posts'),
+  link('x-pinterest', 'Pinterest', 'https://www.pinterest.com', 'pictures and ideas'),
+  link('x-tumblr', 'Tumblr', 'https://www.tumblr.com', 'posts'),
+  link('x-telegram', 'Telegram Web', 'https://web.telegram.org', 'messages'),
+  link('x-messenger', 'Messenger', 'https://www.messenger.com', 'messages'),
+
+  // Work and developers.
+  link('x-office', 'Office on the web', 'https://www.office.com', 'Word, Excel and more'),
+  link('x-gmeet', 'Google Meet', 'https://meet.google.com', 'a meeting'),
+  link('x-calendly', 'Calendly', 'https://calendly.com', 'book a time'),
+  link('x-asana', 'Asana', 'https://app.asana.com', 'tasks'),
+  link('x-miro', 'Miro', 'https://miro.com', 'a shared board'),
+  link('x-gitlab', 'GitLab', 'https://gitlab.com', 'code and issues'),
+  link('x-npm', 'npm', 'https://www.npmjs.com', 'JavaScript packages'),
+  link('x-dockerhub', 'Docker Hub', 'https://hub.docker.com', 'container images'),
+  link('x-pypi', 'PyPI', 'https://pypi.org', 'Python packages'),
+  link('x-epic', 'Epic Games', 'https://store.epicgames.com', 'the games store'),
+
+  // Windows keys that are not in the main card.
+  key('x-winx', 'Quick link menu', ['Win', 'X'], 'Windows', 'Win + X'),
+  key('x-snapz', 'Snap layouts', ['Win', 'Z'], 'Windows', 'Win + Z'),
+  key('x-connect', 'Connect a display or sound device', ['Win', 'K'], 'Windows', 'Win + K'),
+  key('x-voice', 'Voice typing', ['Win', 'H'], 'Windows', 'Win + H'),
+  key('x-tray', 'System tray', ['Win', 'B'], 'Windows', 'Win + B'),
+  key('x-taskbar', 'Taskbar focus', ['Win', 'T'], 'Windows', 'Win + T'),
+  key('x-access', 'Accessibility settings', ['Win', 'U'], 'Windows', 'Win + U'),
+  key('x-chat', 'Chat and Copilot', ['Win', 'C'], 'Windows', 'Win + C'),
+  key('x-orient', 'Rotation lock', ['Win', 'O'], 'Windows', 'Win + O'),
+  key('x-altesc', 'Next window, no switcher', ['Alt', 'Escape'], 'Window', 'Alt + Esc'),
+  key('x-ctrlesc', 'Start menu', ['Ctrl', 'Escape'], 'Window', 'Ctrl + Esc'),
+  key('x-secure', 'Security screen', ['Ctrl', 'Alt', 'Delete'], 'Windows', 'Ctrl + Alt + Delete', 'Tap Security screen again. The PC shows its lock screen, which this phone cannot type into.'),
+  key('x-admin', 'Run as administrator', ['Ctrl', 'Shift', 'Enter'], 'Windows', 'Ctrl + Shift + Enter', 'Tap Run as administrator again. Windows asks for approval on the PC.'),
+  key('x-record', 'Start or stop a recording', ['Win', 'Alt', 'R'], 'Windows', 'Win + Alt + R'),
+  key('x-recordlast', 'Record the last 30 seconds', ['Win', 'Alt', 'G'], 'Windows', 'Win + Alt + G'),
+  key('x-gameshot', 'Screenshot the game window', ['Win', 'Alt', 'PrintScreen'], 'Windows', 'Win + Alt + PrtScn'),
+
+  // Single letters, for YouTube in the browser that has the focus.
+  key('x-ytpause', 'YouTube play or pause', ['K'], 'Window', 'K in YouTube'),
+  key('x-ytback', 'YouTube back 10 seconds', ['J'], 'Window', 'J in YouTube'),
+  key('x-ytfwd', 'YouTube on 10 seconds', ['L'], 'Window', 'L in YouTube'),
+  key('x-ytmute', 'YouTube mute', ['M'], 'Window', 'M in YouTube'),
+  key('x-ytfull', 'YouTube full screen', ['F'], 'Window', 'F in YouTube'),
+  key('x-ytcaptions', 'YouTube captions', ['C'], 'Window', 'C in YouTube'),
+  key('x-ytwide', 'YouTube theatre mode', ['T'], 'Window', 'T in YouTube'),
+  key('x-ytnext', 'YouTube next video', ['Shift', 'N'], 'Window', 'Shift + N in YouTube'),
+  key('x-ytprev', 'YouTube previous video', ['Shift', 'P'], 'Window', 'Shift + P in YouTube'),
+]
+
 export const ACTION_GROUPS: ActionGroup[] = ['Web', 'Windows', 'Window', 'Editing', 'Sound']

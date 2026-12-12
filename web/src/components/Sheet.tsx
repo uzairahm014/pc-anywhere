@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 
 export function Sheet({
@@ -12,7 +13,9 @@ export function Sheet({
   onClose: () => void
 }) {
   if (!open) return null
-  return (
+  // A sheet goes on the body, not inside the card that opened it. A card sits inside the
+  // page, and a long page then pushes a "fixed" sheet down with it.
+  return createPortal(
     <>
       <div className="sheet-backdrop" onClick={onClose} />
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
@@ -20,7 +23,8 @@ export function Sheet({
         <h3>{title}</h3>
         {children}
       </div>
-    </>
+    </>,
+    document.body,
   )
 }
 
