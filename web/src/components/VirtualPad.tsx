@@ -32,16 +32,21 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
   const pointers = useRef(new Set<number>())
   const stickRef = useRef<HTMLDivElement | null>(null)
   const [knob, setKnob] = useState({ x: 0, y: 0 })
+  // The keys that are down. The pad lights them, so a finger on the stick can see the arrows it
+  // holds on the PC.
+  const [lit, setLit] = useState<string[]>([])
 
   const press = (key: string) => {
     if (held.current.has(key)) return
     held.current.add(key)
     input.key(key, true)
+    setLit([...held.current])
   }
   const release = (key: string) => {
     if (!held.current.has(key)) return
     held.current.delete(key)
     input.key(key, false)
+    setLit([...held.current])
   }
   const releaseAll = () => {
     for (const key of [...held.current]) release(key)
@@ -136,10 +141,30 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
           <div className="pad-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
         </div>
         <div className="pad-dpad">
-          <button className="pad-key up" aria-label="Up" {...hold('Up')}>▲</button>
-          <button className="pad-key left" aria-label="Left" {...hold('Left')}>◀</button>
-          <button className="pad-key right" aria-label="Right" {...hold('Right')}>▶</button>
-          <button className="pad-key down" aria-label="Down" {...hold('Down')}>▼</button>
+          <button className={`pad-key up${lit.includes('Up') ? ' on' : ''}`} aria-label="Up" {...hold('Up')}>
+            ▲
+          </button>
+          <button
+            className={`pad-key left${lit.includes('Left') ? ' on' : ''}`}
+            aria-label="Left"
+            {...hold('Left')}
+          >
+            ◀
+          </button>
+          <button
+            className={`pad-key right${lit.includes('Right') ? ' on' : ''}`}
+            aria-label="Right"
+            {...hold('Right')}
+          >
+            ▶
+          </button>
+          <button
+            className={`pad-key down${lit.includes('Down') ? ' on' : ''}`}
+            aria-label="Down"
+            {...hold('Down')}
+          >
+            ▼
+          </button>
           {/* The four corners of the D-pad carry the keys a game asks for most. */}
           <button className="pad-key corner tl" aria-label="Reload, R" {...hold('R')}>R</button>
           <button className="pad-key corner tr" aria-label="Use, F" {...hold('F')}>F</button>
