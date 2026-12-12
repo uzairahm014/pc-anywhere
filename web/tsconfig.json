@@ -10,7 +10,11 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["vite/client"]
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "types": ["vite/client", "node"]
   },
-  "include": ["src", "vite.config.ts"]
+  // The api folder holds the Vercel serverless functions. Vercel type-checks them with
+  // this file, so they are checked here too and the deploy build stays clean.
+  "include": ["src", "vite.config.ts", "api"]
 }

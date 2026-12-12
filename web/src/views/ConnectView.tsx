@@ -677,13 +677,46 @@ export function PairSheet({ open, onClose, presetHost, presetCode }: { open: boo
   const [name, setName] = useState('iPhone')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The address test asks the PC itself, so a wrong address is known before the code is used.
+  const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null)
+  const [checkBusy, setCheckBusy] = useState(false)
+
+  const address = () => {
+    const normalized = base.trim().replace(/\/+$/, '')
+    if (!normalized) return ''
+    return /^https?:\/\//i.test(normalized) ? normalized : `https://${normalized}`
+  }
+
+  const testAddress = async () => {
+    const url = address()
+    if (!url) return
+    setCheckBusy(true)
+    setCheck(null)
+    try {
+      const res = await fetch(`${url}/api/info`, { headers: { accept: 'application/json' } })
+      if (!res.ok) throw new Error(`the PC answered ${res.status}`)
+      const info = (await res.json()) as {
+        hostName?: string
+        version?: string
+        devices?: number
+        access?: { enabled?: boolean }
+      }
+      setCheck({
+        ok: true,
+        text: `${info.hostName ?? 'This PC'} answers · host ${info.version ?? 'unknown'} · ${info.devices ?? 0} phone(s) paired · remote access ${info.access?.enabled === false ? 'off' : 'on'}`,
+      })
+    } catch (err) {
+      setCheck({ ok: false, text: `No answer from the PC. ${(err as Error).message}` })
+    } finally {
+      setCheckBusy(false)
+    }
+  }
 
   const submit = async () => {
     setBusy(true)
     setError(null)
     try {
-      const normalized = base.trim().replace(/\/+$/, '')
-      const url = /^https?:\/\//i.test(normalized) ? normalized : `https://${normalized}`
+      const url = address()
       const result = await api<{ token: string; hostName: string; deviceId: string }>(null, '/api/pair/claim', {
         base: url,
         method: 'POST',
@@ -713,6 +746,19 @@ export function PairSheet({ open, onClose, presetHost, presetCode }: { open: boo
             spellCheck={false}
             onChange={(e) => setBase(e.target.value)}
           />
+          <button
+            className="btn sm block"
+            style={{ marginTop: 8 }}
+            onClick={() => void testAddress()}
+            disabled={checkBusy || !base.trim()}
+          >
+            <Icon name="wifi" /> {checkBusy ? 'Checking…' : 'Check this PC'}
+          </button>
+          {check && (
+            <div className={check.ok ? 'notice' : 'notice warn-notice'} style={{ marginTop: 8 }}>
+              {check.text}
+            </div>
+          )}
         </div>
         <div className="field">
           <label>Pairing code</label>

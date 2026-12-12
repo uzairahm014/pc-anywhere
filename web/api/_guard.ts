@@ -11,7 +11,7 @@
  * serverless instances. Nothing here stores an address: addresses are salted and hashed,
  * and the hash is used only as a bucket name.
  */
-import crypto from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { hit } from './_counters.js'
 
 const SALT = process.env.PCA_COUNTER_SALT ?? 'pcanywhere-usage-v2'
@@ -25,7 +25,7 @@ export function clientIp(req: any): string {
 
 /** A salted hash: short, stable for one input, and not reversible to the input. */
 export function fingerprint(value: string): string {
-  return crypto.createHash('sha256').update(`${SALT}|${value}`).digest('hex').slice(0, 24)
+  return createHash('sha256').update(`${SALT}|${value}`).digest('hex').slice(0, 24)
 }
 
 export function windowKey(unit: 'hour' | 'day', at: number = Date.now()): string {
