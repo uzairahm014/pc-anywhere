@@ -129,10 +129,12 @@ function MainApp() {
                 : host.error
                   ? `Offline · ${host.error}`
                   : `${host.online ? 'Online' : 'Connecting'}${host.latency ? ` · ${host.latency} ms` : ''} · ${host.system?.gpu?.name ?? 'PC ANYWHERE'}`
-              : 'Not paired with a PC yet'}
+              : host.needsPair
+                ? 'The token ended · pair again'
+                : 'Not paired with a PC yet'}
           </div>
         </div>
-        <span className={`dot ${isAccessOff(host) ? 'warn' : host.online ? 'ok live' : host.session ? 'warn' : 'bad'}`} />
+        <span className={`dot ${isAccessOff(host) || host.needsPair ? 'warn' : host.online ? 'ok live' : host.session ? 'warn' : 'bad'}`} />
       </header>
 
       <main className={`content ${tab === 'gaming' ? '' : ''}`}>{content}</main>

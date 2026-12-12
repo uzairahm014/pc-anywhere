@@ -33,6 +33,9 @@ export function ConnectView({
   }, [monitors, monitor])
 
   if (!host.session) {
+    // The PC stopped taking this phone's token, so the app dropped it. The pair screen is here by
+    // itself: one tap opens the code form, with the PC address already filled in.
+    const again = host.needsPair
     return (
       <>
         <div className="fade-up">
@@ -40,16 +43,25 @@ export function ConnectView({
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
               <Logo size={46} />
               <div>
-                <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: -0.3 }}>Pair your PC</div>
-                <div className="tiny muted">One code, one time</div>
+                <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: -0.3 }}>
+                  {again ? 'Pair this phone again' : 'Pair your PC'}
+                </div>
+                <div className="tiny muted">
+                  {again ? `${again.hostName || 'Your PC'} · the old token is gone` : 'One code, one time'}
+                </div>
               </div>
             </div>
             <p className="muted" style={{ fontSize: 13.5, margin: '0 0 16px', lineHeight: 1.6 }}>
-              Run the PC ANYWHERE host on your Windows PC. It shows a QR code and a 6-digit code. Scan the
-              code with the Camera app, or type the PC address and code here.
+              {again
+                ? 'The token for this phone ended, so the PC no longer answers it. This phone removed the old token. Get a new code on the PC, then tap Pair again and type the code.'
+                : 'Run the PC ANYWHERE host on your Windows PC. It shows a QR code and a 6-digit code. Scan the code with the Camera app, or type the PC address and code here.'}
             </p>
-            <button className="btn primary block" onClick={() => setPairOpen(true)}>
-              <Icon name="bolt" /> Enter pairing details
+            <button
+              className="btn primary block"
+              id={again ? 'pair-again' : undefined}
+              onClick={() => setPairOpen(true)}
+            >
+              <Icon name="bolt" /> {again ? 'Pair again' : 'Enter pairing details'}
             </button>
             <div className="btn-row" style={{ marginTop: 10 }}>
               <a className="btn" href="/download" style={{ flex: 1 }}>
@@ -74,7 +86,7 @@ export function ConnectView({
             </div>
           </div>
         </div>
-        <PairSheet open={pairOpen} onClose={() => setPairOpen(false)} />
+        <PairSheet open={pairOpen} onClose={() => setPairOpen(false)} presetHost={again?.base} />
       </>
     )
   }
@@ -711,6 +723,8 @@ export function PairSheet({ open, onClose, presetHost, presetCode }: { open: boo
             autoCapitalize="characters"
             autoCorrect="off"
             spellCheck={false}
+            // A phone that just lost its token goes straight to the code: the address is already filled in.
+            autoFocus={Boolean(presetHost)}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
           />
         </div>

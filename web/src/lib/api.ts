@@ -59,6 +59,50 @@ export function loadSession(): Session | null {
 export function saveSession(session: Session): void {
   localStorage.setItem(KEY, JSON.stringify(session))
   rememberPc(session)
+  // A new token ends the "pair again" state, so the pair screen must not stay on the screen.
+  clearNeedsPair()
+}
+
+const NEED_KEY = 'pcanywhere.needsPair.v1'
+
+/** A PC this phone must pair with again, because its token ended or the PC took its access away. */
+export type NeedsPair = { base: string; hostName: string; at: number }
+
+/**
+ * Remember that this phone lost its token for a PC, and keep the PC address.
+ * The old token is gone, so the pair screen can fill the address in and the owner only types the code.
+ */
+export function markNeedsPair(base: string, hostName: string): void {
+  try {
+    localStorage.setItem(NEED_KEY, JSON.stringify({ base: normalizeBase(base), hostName, at: Date.now() }))
+  } catch {
+    /* a full storage must not stop the app */
+  }
+}
+
+export function loadNeedsPair(): NeedsPair | null {
+  try {
+    const raw = localStorage.getItem(NEED_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as NeedsPair
+    return typeof parsed?.base === 'string' && parsed.base ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function clearNeedsPair(): void {
+  try {
+    localStorage.removeItem(NEED_KEY)
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+/** Drop a token the PC no longer accepts. The PC address stays, so one tap opens the pair screen. */
+export function dropToken(base: string, hostName: string): void {
+  markNeedsPair(base, hostName)
+  forgetPc(base)
 }
 
 export function clearSession(): void {
@@ -71,10 +115,15 @@ export function normalizeBase(input: string): string {
   return value
 }
 
+export const PAIR_AGAIN_MESSAGE = 'Pair again. This phone must pair with the PC once more.'
+export const PAIR_REFUSED_MESSAGE = 'Pair again. The PC does not accept this phone any more.'
+
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** True when the PC refused the token itself, not the request. */
+    readonly pairAgain = false,
   ) {
     super(message)
   }
@@ -102,9 +151,12 @@ export async function api<T>(session: Session | null, path: string, init: Reques
       if (data?.error) message = data.error
       code = data?.code
     }
-    // A token that ran out is not an error to puzzle over: the phone pairs again, once.
-    if (response.status === 401 && code === 'pair-again') {
-      throw new ApiError('Pair again. This phone must pair with the PC once more.', 401)
+    // A 401 with a token means the PC does not take this phone any more: the token ended, or the
+    // owner blocked this phone. Drop it here, keep the PC address, and let the app show the pair
+    // screen by itself. A 401 without a token is a wrong pairing code and stays a plain error.
+    if (response.status === 401 && session?.token) {
+      dropToken(base, session.hostName)
+      throw new ApiError(code === 'pair-again' ? PAIR_AGAIN_MESSAGE : PAIR_REFUSED_MESSAGE, 401, true)
     }
     throw new ApiError(message, response.status)
   }
