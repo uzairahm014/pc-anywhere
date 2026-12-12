@@ -26,9 +26,10 @@ import { emptyRecycleBin, fetchToPc, pcDevices, pcFacts, printFile, searchFiles,
 import { clamp, id, now } from './util.js'
 import { enableTailscaleServe, lanAddresses, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
 import { setStartup, startupState } from './startup.js'
-import { addFirewallRule, runChecks } from './checks.js'
+import { addFirewallRule, listeningAddress, runChecks } from './checks.js'
 import { ConnectionLog } from './connlog.js'
 import { UpdateChecker } from './update.js'
+import { Window } from './limits.js'
 import { dataDir } from './config.js'
 
 export type HostOptions = {
@@ -47,6 +48,8 @@ export type HostOptions = {
   installPath: string
   /** 0.0.0.0 for every network card, or 127.0.0.1 for this PC only. */
   bindHost?: string
+  /** self-signed, tailscale or files. The panel says which one is in use. */
+  tlsSource?: string
 }
 
 type Ctx = {
@@ -60,6 +63,12 @@ type Ctx = {
 }
 
 const MAX_JSON = 2 * 1024 * 1024
+
+/** A rate limit from the environment, or its real value. The tests raise one to run many calls. */
+function limitFrom(name: string, fallback: number): number {
+  const value = Number(process.env[name])
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
 
 function json(res: ServerResponse, status: number, data: unknown): void {
   const text = JSON.stringify(data)
@@ -130,6 +139,14 @@ export class Host {
   private readonly connLog: ConnectionLog
   /** The newest release, read once a day. */
   private readonly updates: UpdateChecker
+  /** 10 pairing tries a minute per address. */
+  private readonly pairLimit = new Window(limitFrom('PCA_PAIR_LIMIT', 10), 60_000)
+  /** 60 requests a minute per phone. The PC's own panel is not counted. */
+  private readonly apiLimit = new Window(limitFrom('PCA_API_LIMIT', 60), 60_000)
+  /** 5 picture starts a minute per phone. */
+  private readonly streamLimit = new Window(limitFrom('PCA_STREAM_LIMIT', 5), 60_000)
+  private securityCache: { at: number; value: unknown } | null = null
+  private readonly tlsSource: string
   /** The address both servers listen on. */
   readonly bindHost: string
 
@@ -177,6 +194,7 @@ export class Host {
     this.ffmpeg = opts.ffmpeg
     this.installPath = opts.installPath
     this.bindHost = opts.bindHost === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0'
+    this.tlsSource = opts.tlsSource ?? (this.tls ? 'self-signed' : 'off')
     this.connLog = new ConnectionLog(path.join(dataDir(), 'connection-log.jsonl'))
     this.updates = new UpdateChecker(this.version)
     // On start and once a day after that. A failed check says so in the panel; it stops nothing.
@@ -330,25 +348,25 @@ export class Host {
     })
   }
 
-  private authenticate(req: IncomingMessage): Device | null {
+  private authenticate(req: IncomingMessage): { device: Device | null; expired: boolean } {
     const header = req.headers.authorization
     const token = header?.startsWith('Bearer ')
       ? header.slice(7)
       : (new URL(req.url ?? '/', 'https://x').searchParams.get('token') ?? null)
     // A supplied token must always be valid. Never fall back to the local bypass.
-    if (token) return this.auth.verify(token)
+    if (token) return this.auth.verifyDetailed(token)
     if (isLoopback(req)) {
       // The PC's own panel acts as a local device; it never leaves loopback.
-      return { id: 'local', name: 'This PC', secretHash: '', createdAt: now(), lastSeen: now(), lastIp: '127.0.0.1', platform: 'windows' }
+      return { device: { id: 'local', name: 'This PC', secretHash: '', createdAt: now(), lastSeen: now(), lastIp: '127.0.0.1', platform: 'windows' }, expired: false }
     }
-    return null
+    return { device: null, expired: false }
   }
 
   private authenticateWs(req: IncomingMessage): Device | null {
     const proto = String(req.headers['sec-websocket-protocol'] ?? '')
     const parts = proto.split(',').map((p) => p.trim())
     const token = parts[1] ?? new URL(req.url ?? '/', 'https://x').searchParams.get('token')
-    return this.auth.verify(token ?? null)
+    return this.auth.verifyDetailed(token ?? null).device
   }
 
   private cors(req: IncomingMessage, res: ServerResponse): void {
@@ -393,11 +411,17 @@ export class Host {
     const type = String(req.headers['content-type'] ?? '').toLowerCase()
     const raw = type.startsWith('application/octet-stream') || type.startsWith('multipart/') || type.startsWith('image/')
     const body = (method === 'POST' || method === 'PATCH') && !raw ? await readJson(req).catch(() => ({})) : {}
-    const device = this.authenticate(req)
+    const auth = this.authenticate(req)
+    const device = auth.device
 
     const needAuth = (): Device => {
       if (!device) {
-        json(res, 401, { error: 'unauthorized' })
+        // The phone must tell the owner what to do: an old token needs a new pair, nothing else.
+        if (auth.expired) {
+          json(res, 401, { error: 'Pair again. The 30-day token for this phone ended.', code: 'pair-again' })
+        } else {
+          json(res, 401, { error: 'unauthorized' })
+        }
         throw new Error('unauthorized')
       }
       return device
@@ -451,6 +475,8 @@ export class Host {
       return
     }
     if (url.pathname === '/api/pair/claim' && method === 'POST') {
+      const address = req.socket.remoteAddress ?? 'unknown'
+      if (this.tooMany(res, this.pairLimit, address, 'Too many pairing tries from this address.')) return
       const payload = body as { code?: string; deviceName?: string; platform?: string }
       const result = this.auth.claim({
         code: String(payload.code ?? ''),
@@ -475,6 +501,7 @@ export class Host {
 
     // ---- everything below needs a device ----
     const authed = needAuth()
+    if (authed.id !== 'local' && this.tooMany(res, this.apiLimit, authed.id, 'This phone is sending too many requests.')) return
 
     if (url.pathname === '/api/access') {
       if (method === 'GET') {
@@ -840,6 +867,10 @@ export class Host {
       json(res, 200, { revoked })
       return
     }
+    if (url.pathname === '/api/security' && method === 'GET') {
+      json(res, 200, await this.security())
+      return
+    }
     if (url.pathname === '/api/update' && method === 'GET') {
       json(res, 200, this.updates.last)
       return
@@ -888,6 +919,7 @@ export class Host {
       return
     }
     if (url.pathname === '/api/stream/start' && method === 'POST') {
+      if (this.tooMany(res, this.streamLimit, authed.id, 'The picture was started too often.')) return
       await this.startPipeline(body as Partial<StreamOptions>)
       json(res, 200, this.stream.stats())
       return
@@ -895,6 +927,7 @@ export class Host {
     if (url.pathname === '/api/stream/offer' && method === 'POST') {
       const payload = body as { sdp?: string; codec?: Codec; fps?: number; bitrate?: number; monitor?: number; fit?: boolean; audio?: boolean }
       if (!payload.sdp) throw new Error('sdp required')
+      if (this.tooMany(res, this.streamLimit, authed.id, 'The picture was started too often.')) return
       await this.startPipeline(
         {
           codec: payload.codec,
@@ -950,6 +983,7 @@ export class Host {
       return
     }
     if (url.pathname === '/api/stream/restart' && method === 'POST') {
+      if (this.tooMany(res, this.streamLimit, authed.id, 'The picture was started too often.')) return
       await this.startPipeline({})
       json(res, 200, this.stream.stats())
       return
@@ -1182,6 +1216,41 @@ export class Host {
     const servers: Array<{ urls: string; username?: string; credential?: string }> = this.cfg.network.stun.map((urls) => ({ urls }))
     if (this.cfg.network.turn) servers.push(this.cfg.network.turn)
     return servers
+  }
+
+  /** Answers 429 with the wait line when a caller is over its window. */
+  private tooMany(res: ServerResponse, window: Window, key: string, what: string): boolean {
+    const answer = window.take(key)
+    if (answer.allowed) return false
+    res.setHeader('retry-after', String(answer.waitSeconds))
+    json(res, 429, {
+      error: `${what} Wait ${answer.waitSeconds} second(s), then try again.`,
+      retryAfter: answer.waitSeconds,
+    })
+    return true
+  }
+
+  /** The four lines of the panel card. Each one is measured now, not guessed. */
+  private async security(): Promise<unknown> {
+    if (this.securityCache && now() - this.securityCache.at < 15_000) return this.securityCache.value
+    const listen = await listeningAddress(this.cfg.httpPort).catch(() => null)
+    const address = listen?.address ?? null
+    const lan = Boolean(address && !['127.0.0.1', '::1', '[::1]'].includes(address))
+    const pairing = this.auth.pairingInfo()
+    const value = {
+      tls: { on: Boolean(this.tls), source: this.tlsSource, httpsPort: this.cfg.httpsPort },
+      phones: this.auth.devices().length,
+      pairing: { active: pairing.active, expiresAt: pairing.expiresAt },
+      reachable: {
+        lan,
+        address,
+        detail: lan
+          ? `Windows listens on ${address}:${this.cfg.httpPort}`
+          : `Windows listens on ${address ?? 'nothing'}:${this.cfg.httpPort} only, so another machine cannot connect`,
+      },
+    }
+    this.securityCache = { at: now(), value }
+    return value
   }
 
   /** The folder the phone sends files to, and the one it takes files from. */

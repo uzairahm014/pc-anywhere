@@ -34,9 +34,17 @@ Last run on this machine (Windows 11 26300, Ryzen 9 9950X3D, RTX 5070 Ti, driver
 | remote access switches off and on again from a paired device | data, screen, clipboard, send, open, media, recent, PC facts, key and power routes answer 423 while it is off, the switch keeps answering, and on restores access | PASS |
 | the install fingerprint is stable, opaque and 24 hex characters | same input gives the same hash, the hash does not contain the input | PASS |
 | a reinstall keeps the same fingerprint on this PC | two different config ids give one fingerprint, so the counter moves once | PASS |
+| a token moves its end date on use, and an ended token answers 401 with "pair again" | a second host with `PCA_TOKEN_TTL_MS=2000`: the token works, still works after its first end because a use moved the date, then answers `401 {"code":"pair-again"}` | PASS |
+| eleven pairing tries from one address: the eleventh gets 429 with a wait line | ten wrong codes answer 401, the eleventh answers `429 Too many pairing tries from this address. Wait 60 second(s), then try again.` with `retry-after: 60` | PASS |
+| sixty requests a minute per phone, then 429 with a wait line | 60 calls answer 200, call 61 answers `429 This phone is sending too many requests. Wait 60 second(s), then try again.` | PASS |
+| five picture starts a minute per phone, then 429 | five starts answer 200, the sixth answers `429`, so the limit sits in front of the encoder | PASS |
+| the self-signed certificate has a real subject and dates, and the phone link is https | `X509Certificate` reads `CN=HOMECP`, valid `Dec 12 16:04:16 2026 GMT` to `Dec 9 16:04:16 2036 GMT`; `/api/pair/link` answers with an `https://` address | PASS |
 
-Twenty-five of twenty-five passed (`node --test test/*.test.mjs`: twenty-three end-to-end tests against
-a live host, two fingerprint tests). The media test presses mute twice, so the PC volume ends where it
+Thirty of thirty passed (`node --test test/*.test.mjs`: twenty-eight end-to-end tests against
+a live host, two fingerprint tests). The rate limits live on the host, so the suite's own host raises
+them through `PCA_API_LIMIT`, `PCA_PAIR_LIMIT` and `PCA_STREAM_LIMIT`: it sends far more than 60 calls
+a minute on purpose. The limits themselves run at their real values on their own hosts (ports 18790 to
+18797, their own data folders), which are stopped again when the test ends. The media test presses mute twice, so the PC volume ends where it
 started. The WebRTC test asserts more than 10 media packets arrive over an
 established peer connection; the run reported thousands. The screen test decodes the returned data
 URL and checks the JPEG start and end markers. The clipboard test saves the old PC clipboard text

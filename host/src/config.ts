@@ -11,6 +11,8 @@ export type Device = {
   lastSeen: number
   lastIp: string
   platform: string
+  /** When the token stops working. It moves forward on every use. */
+  expiresAt?: number
   revoked?: boolean
 }
 

@@ -7,19 +7,32 @@ dangerous capability and constrains it accordingly.
 
 - The host creates a **six-digit one-time code** (100000–999999) valid for **5 minutes**. It is shown
   on the PC panel and in the host console.
-- **Three wrong codes** start a **60-second wait** on the host. The code stays valid, so after the
-  wait the same phone may try the same code again with a fresh set of three tries. A code is
-  destroyed once it is used.
+- **Ten pairing tries a minute for each address.** A try over the limit answers `429` with the wait
+  line and a `retry-after` header. The code stays valid, so after the wait the same phone may try
+  again. A code is destroyed once it is used.
 - The panel lists every paired phone with its name, platform and last seen time, and a **Block**
   button. Block marks the token dead, closes that phone's sockets with code **4003** (the phone shows
   "Blocked by the PC"), closes the peer connections and stops the encoder at once.
 - A successful claim returns a token of the form `<deviceId>.<32-byte secret>`. The host stores only
   `SHA-256(secret)`. Comparison uses `crypto.timingSafeEqual`.
-- Tokens never expire by default (30-day session window is configurable). Each is revocable from
-  Settings, which invalidates it immediately.
+- A token lives **30 days**. Every use moves the end date forward (the new date is written to disk at
+  most once an hour). An ended token answers `401` with `code: pair-again`, and the phone shows
+  "Pair again". Each token is revocable from Settings, which invalidates it immediately.
 - The PC's own panel is reachable without a token **only from loopback** (127.0.0.1 / ::1). If a
   request carries a token, that token must be valid — a bad token is never rescued by the loopback
   rule.
+
+## Rate limits
+
+| Call | Limit | Counted by |
+| --- | --- | --- |
+| `POST /api/pair/claim` | 10 a minute | the caller's address |
+| any API route with a token | 60 a minute | the device id |
+| `POST /api/stream/offer`, `/start`, `/restart` | 5 a minute | the device id |
+
+A call over a limit answers `429` with `{"error":"… Wait N second(s), then try again.","retryAfter":N}`
+and a `retry-after` header. The windows live in memory, so a restart of the host clears them. The
+PC's own panel is not counted.
 
 ## Transport
 

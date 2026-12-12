@@ -18,12 +18,17 @@ export type PairResult =
 
 const PAIR_TTL_MS = 5 * 60 * 1000
 const LOCKOUT_MS = 60 * 1000
+/** A paired phone keeps its token for 30 days. Every use moves the end date forward. */
+export const TOKEN_TTL_MS = Number(process.env.PCA_TOKEN_TTL_MS) > 0 ? Number(process.env.PCA_TOKEN_TTL_MS) : 30 * 24 * 3600 * 1000
+/** The end date is written at most once an hour, not on every request. */
+const RENEW_SAVE_MS = 60 * 60 * 1000
 /** Three wrong codes, then the host waits a minute before it takes another try. */
 const MAX_TRIES = 3
 
 export class Auth {
   private lockedUntil = 0
   private readonly maxAttempts: number
+  private lastRenewSave = 0
 
   constructor(
     private readonly cfg: Config,
@@ -89,6 +94,7 @@ export class Auth {
       lastSeen: now(),
       lastIp: input.ip,
       platform: input.platform.slice(0, 64),
+      expiresAt: now() + TOKEN_TTL_MS,
     }
     this.cfg.devices.push(device)
     this.cfg.pairing = null
@@ -97,19 +103,40 @@ export class Auth {
     return { ok: true, device, token: `${device.id}.${secret}` }
   }
 
-  /** Verifies `deviceId.secret` against the stored hash. */
+  /** Verifies `deviceId.secret` against the stored hash. An expired token is a miss. */
   verify(token: string | null | undefined): Device | null {
-    if (!token) return null
+    return this.verifyDetailed(token).device
+  }
+
+  /**
+   * The same check as verify(), plus the reason a real token was refused. The phone needs the
+   * difference: an expired token means "pair again", a wrong one means "something is off".
+   */
+  verifyDetailed(token: string | null | undefined): { device: Device | null; expired: boolean } {
+    if (!token) return { device: null, expired: false }
     const trimmed = token.startsWith('Bearer ') ? token.slice(7) : token
     const dot = trimmed.indexOf('.')
-    if (dot <= 0) return null
+    if (dot <= 0) return { device: null, expired: false }
     const deviceId = trimmed.slice(0, dot)
     const secret = trimmed.slice(dot + 1)
     const device = this.cfg.devices.find((d) => d.id === deviceId && !d.revoked)
-    if (!device) return null
-    if (!timingSafeEqual(sha256(secret), device.secretHash)) return null
-    device.lastSeen = now()
-    return device
+    if (!device) return { device: null, expired: false }
+    if (!timingSafeEqual(sha256(secret), device.secretHash)) return { device: null, expired: false }
+    const at = now()
+    if (device.expiresAt && device.expiresAt <= at) {
+      this.audit({ event: 'token.expired', deviceId: device.id, deviceName: device.name })
+      return { device: null, expired: true }
+    }
+    device.lastSeen = at
+    // A phone in daily use never has to pair again.
+    if (device.expiresAt) {
+      device.expiresAt = at + TOKEN_TTL_MS
+      if (at - this.lastRenewSave > RENEW_SAVE_MS) {
+        this.lastRenewSave = at
+        this.save()
+      }
+    }
+    return { device, expired: false }
   }
 
   touch(device: Device, ip: string): void {

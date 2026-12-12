@@ -3,7 +3,8 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { X509Certificate } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
@@ -49,7 +50,7 @@ function request(method, pathName, { body, token: tok, base = BASE, insecure = f
           } catch {
             json = null
           }
-          resolve({ status: res.statusCode, json, text })
+          resolve({ status: res.statusCode, json, text, headers: res.headers })
         })
       },
     )
@@ -121,6 +122,11 @@ before(async () => {
       PCA_HTTP_PORT: String(HTTP_PORT),
       PCA_HTTPS_PORT: String(HTTPS_PORT),
       PCA_LOG_LEVEL: 'info',
+      // The suite sends more than 60 calls a minute on purpose. Each limit is proved below on
+      // its own host, with its real value.
+      PCA_API_LIMIT: '10000',
+      PCA_STREAM_LIMIT: '100',
+      PCA_PAIR_LIMIT: '100',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -599,4 +605,177 @@ test('remote access switches off and on again from a paired device', async () =>
 
   const works = await request('GET', '/api/system', { token })
   assert.equal(works.status, 200, works.text)
+})
+
+// ---- security: the token life, the rate limits, the certificate and the https link ----
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function startExtraHost(env, httpPort, httpsPort) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'pca-sec-'))
+  const output = []
+  const child = spawn(process.execPath, ['dist/index.js', '--headless'], {
+    cwd: hostRoot,
+    env: {
+      ...process.env,
+      PCA_DATA_DIR: dir,
+      PCA_TELEMETRY: 'off',
+      PCA_HTTP_PORT: String(httpPort),
+      PCA_HTTPS_PORT: String(httpsPort),
+      PCA_LOG_LEVEL: 'warn',
+      ...env,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  child.stdout.on('data', (d) => output.push(d.toString()))
+  child.stderr.on('data', (d) => output.push(d.toString()))
+  const base = `http://127.0.0.1:${httpPort}`
+  const started = Date.now()
+  for (;;) {
+    try {
+      const res = await request('GET', '/health', { base })
+      if (res.status === 200 && res.json?.ok) break
+    } catch {
+      /* not up yet */
+    }
+    if (Date.now() - started > 30_000) throw new Error('the second host did not start:\n' + output.join('').slice(-2000))
+    await sleep(250)
+  }
+  const stop = async () => {
+    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
+    await sleep(700)
+    rmSync(dir, { recursive: true, force: true })
+  }
+  return { base, dir, stop }
+}
+
+test('a token moves its end date on use, and an ended token answers 401 with "pair again"', async () => {
+  // A two second life, so the test can watch it end. The real life is 30 days.
+  const host = await startExtraHost({ PCA_TOKEN_TTL_MS: '2000' }, 18790, 18791)
+  try {
+    const qr = await request('GET', '/api/pair/qr', { base: host.base })
+    const claim = await request('POST', '/api/pair/claim', {
+      base: host.base,
+      body: { code: qr.json.code, deviceName: 'Security test phone', platform: 'test' },
+    })
+    assert.equal(claim.status, 200, claim.text)
+    const token = claim.json.token
+
+    // /api/system needs the token, so an ended token cannot slip through as a public request.
+    const first = await request('GET', '/api/system', { base: host.base, token })
+    assert.equal(first.status, 200)
+
+    // Used once, the end date moved forward, so the same token still works after the first end.
+    await sleep(1500)
+    const renewed = await request('GET', '/api/system', { base: host.base, token })
+    assert.equal(renewed.status, 200, 'a token in use must move its end date forward')
+
+    // No use for longer than the life: it ends, and the phone is told what to do.
+    await sleep(2600)
+    const expired = await request('GET', '/api/system', { base: host.base, token })
+    assert.equal(expired.status, 401, 'an ended token must be refused')
+    assert.equal(expired.json.code, 'pair-again')
+    assert.match(expired.json.error, /pair again/i)
+    console.log('ended token answer:', expired.status, JSON.stringify(expired.json))
+  } finally {
+    await host.stop()
+  }
+})
+
+test('eleven pairing tries from one address: the eleventh gets 429 with a wait line', async () => {
+  const host = await startExtraHost({}, 18792, 18793)
+  try {
+    const qr = await request('GET', '/api/pair/qr', { base: host.base })
+    assert.equal(qr.status, 200, qr.text)
+    const wrong = String((Number(qr.json.code) + 1) % 1000000).padStart(6, '0')
+    const statuses = []
+    for (let i = 0; i < 10; i += 1) {
+      const res = await request('POST', '/api/pair/claim', {
+        base: host.base,
+        body: { code: wrong, deviceName: 'Probe', platform: 'test' },
+      })
+      statuses.push(res.status)
+    }
+    const eleventh = await request('POST', '/api/pair/claim', {
+      base: host.base,
+      body: { code: wrong, deviceName: 'Probe', platform: 'test' },
+    })
+    console.log('pairing try statuses:', statuses.join(','), 'then', eleventh.status)
+    console.log('429 answer:', JSON.stringify(eleventh.json), 'retry-after:', eleventh.headers?.['retry-after'])
+    assert.deepEqual(statuses, new Array(10).fill(401), 'the first ten tries are refused, not limited')
+    assert.equal(eleventh.status, 429, 'the eleventh try in a minute must be limited')
+    assert.ok(eleventh.json.retryAfter >= 1)
+    assert.match(eleventh.json.error, /Wait \d+ second\(s\)/)
+    assert.equal(eleventh.headers?.['retry-after'], String(eleventh.json.retryAfter))
+  } finally {
+    await host.stop()
+  }
+})
+
+test('sixty requests a minute per phone, then 429 with a wait line', async () => {
+  const host = await startExtraHost({}, 18794, 18795)
+  try {
+    const qr = await request('GET', '/api/pair/qr', { base: host.base })
+    const claim = await request('POST', '/api/pair/claim', {
+      base: host.base,
+      body: { code: qr.json.code, deviceName: 'Limit phone', platform: 'test' },
+    })
+    assert.equal(claim.status, 200, claim.text)
+    const token = claim.json.token
+    for (let i = 0; i < 60; i += 1) {
+      const res = await request('GET', '/api/system', { base: host.base, token })
+      assert.equal(res.status, 200, `request ${i + 1} must pass: ${res.text}`)
+    }
+    const over = await request('GET', '/api/system', { base: host.base, token })
+    console.log('request 61 answer:', over.status, JSON.stringify(over.json))
+    assert.equal(over.status, 429)
+    assert.match(over.json.error, /Wait \d+ second\(s\)/)
+    assert.ok(over.json.retryAfter >= 1)
+  } finally {
+    await host.stop()
+  }
+})
+
+test('five picture starts a minute per phone, then 429', async () => {
+  const host = await startExtraHost({}, 18796, 18797)
+  try {
+    const qr = await request('GET', '/api/pair/qr', { base: host.base })
+    const claim = await request('POST', '/api/pair/claim', {
+      base: host.base,
+      body: { code: qr.json.code, deviceName: 'Stream phone', platform: 'test' },
+    })
+    assert.equal(claim.status, 200, claim.text)
+    const token = claim.json.token
+    const statuses = []
+    for (let i = 0; i < 5; i += 1) {
+      const res = await request('POST', '/api/stream/start', { base: host.base, token, body: {} })
+      statuses.push(res.status)
+    }
+    const sixth = await request('POST', '/api/stream/start', { base: host.base, token, body: {} })
+    console.log('picture start statuses:', statuses.join(','), 'then', sixth.status)
+    assert.ok(statuses.every((status) => status !== 429), 'the first five starts are not limited')
+    assert.equal(sixth.status, 429)
+    assert.match(sixth.json.error, /Wait \d+ second\(s\)/)
+  } finally {
+    await host.stop()
+  }
+})
+
+test('the self-signed certificate has a real subject and dates, and the phone link is https', async () => {
+  const certificate = new X509Certificate(readFileSync(path.join(dataDir, 'tls', 'self-signed.crt'), 'utf8'))
+  const subject = certificate.subject.replace(/\n/g, ', ')
+  console.log('certificate subject:', subject)
+  console.log('certificate dates:', certificate.validFrom, 'to', certificate.validTo)
+  assert.match(subject, /CN=/)
+  assert.equal(certificate.ca, false)
+  assert.ok(Date.parse(certificate.validFrom) <= Date.now(), 'the certificate must already be valid')
+  assert.ok(Date.parse(certificate.validTo) > Date.now(), 'the certificate must not have ended')
+
+  const link = await request('GET', '/api/pair/link', { token })
+  assert.equal(link.status, 200, link.text)
+  console.log('phone link address:', link.json.address, 'link:', link.json.link)
+  assert.match(link.json.address ?? '', /^https:\/\//, 'the phone link must be https')
+  // Tailscale is up on this PC, so its trusted certificate can win over the self-signed one. Both
+  // are https, and the phone link says which one it is.
+  assert.ok(['self-signed', 'tailscale', 'files'].includes(link.json.kind), `the link must name its TLS kind, got ${link.json.kind}`)
 })

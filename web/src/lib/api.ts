@@ -96,9 +96,15 @@ export async function api<T>(session: Session | null, path: string, init: Reques
   const type = response.headers.get('content-type') ?? ''
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`
+    let code: string | undefined
     if (type.includes('json')) {
-      const data = (await response.json().catch(() => null)) as { error?: string } | null
+      const data = (await response.json().catch(() => null)) as { error?: string; code?: string } | null
       if (data?.error) message = data.error
+      code = data?.code
+    }
+    // A token that ran out is not an error to puzzle over: the phone pairs again, once.
+    if (response.status === 401 && code === 'pair-again') {
+      throw new ApiError('Pair again. This phone must pair with the PC once more.', 401)
     }
     throw new ApiError(message, response.status)
   }

@@ -154,6 +154,7 @@ async function main(): Promise<void> {
     log,
     version: VERSION,
     tls: { key: tls.key, cert: tls.cert },
+    tlsSource: tls.source,
     ffmpeg: ffmpeg ?? 'ffmpeg',
     installPath: exePath,
     // Every network card by default. `--local-only` keeps both ports on this PC.

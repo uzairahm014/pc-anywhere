@@ -97,6 +97,12 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
   </div>
 </div>
 
+<div class="card" style="margin-top:18px" id="security-card">
+  <h2>Security</h2>
+  <div class="sub">Four things to know before this PC answers the internet.</div>
+  <div id="security" style="margin-top:10px;line-height:1.9"><div class="sub">Reading…</div></div>
+</div>
+
 <div class="card" style="margin-top:18px" id="log-card">
   <h2>Connection log</h2>
   <div class="sub">One line per event: the time, the phone and what happened. The last 200 lines stay on this PC.</div>
@@ -212,6 +218,19 @@ async function refresh(){
 }
 $('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
 $('phones').onclick=async(e)=>{const b=e.target.closest('button[data-block]');if(!b)return;if(!confirm('Block this phone? It loses access at once.'))return;await api('/api/devices/'+encodeURIComponent(b.dataset.block),{method:'DELETE'});refresh()};
+async function refreshSecurity(){
+  try{
+    const s=await api('/api/security');
+    const minutes=s.pairing.active?Math.max(0,Math.round((s.pairing.expiresAt-Date.now())/60000)):0;
+    const lines=[
+      s.tls.on?('TLS: on, '+s.tls.source+', port '+s.tls.httpsPort+'. The phone warns once for a self-signed certificate.'):'TLS: off. The phone and the PC would talk in plain text.',
+      'Phones paired: '+s.phones+(s.phones===1?' phone.':' phones.')+' Block one in the list below.',
+      s.pairing.active?('Pairing code: ends in '+minutes+' minute(s). It works once.'):'Pairing code: none. Press New code.',
+      'From another machine: '+(s.reachable.lan?('yes, '+s.reachable.detail+'.'):('no, '+s.reachable.detail+'.')),
+    ];
+    $('security').innerHTML=lines.map((line,index)=>'<div style="padding:7px 0;'+(index?'border-top:1px solid var(--line)':'')+'">'+line+'</div>').join('');
+  }catch(e){$('security').textContent='The security card could not be read: '+e.message}
+}
 async function refreshUpdate(){
   try{
     const u=await api('/api/update');
@@ -280,7 +299,7 @@ $('copy').onclick=async()=>{if(currentLink){await navigator.clipboard.writeText(
 $('openViewer').onclick=async()=>{const i=await api('/api/info');window.open(i.viewerUrl,'_blank')};
 $('restartStream').onclick=async()=>{await api('/api/stream/restart',{method:'POST'});refresh()};
 $('tailscale').onclick=async()=>{const t=await api('/api/net');alert('Tailscale: '+(t.tailscale.running?'running · '+(t.tailscale.dnsName||'no DNS name'):'not running'))};
-refresh(); refreshLog(); refreshUpdate(); setInterval(refresh,5000); setInterval(refreshLog,10000);
+refresh(); refreshLog(); refreshUpdate(); refreshSecurity(); setInterval(refresh,5000); setInterval(refreshLog,10000); setInterval(refreshSecurity,10000);
 </script></body></html>`
 }
 
