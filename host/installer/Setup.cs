@@ -25,10 +25,13 @@ internal static class Setup
     private static int Main(string[] args)
     {
         bool silent = false;
+        string installDir = null;
         foreach (string arg in args)
         {
             string flag = arg.TrimStart('-', '/').Trim().ToLowerInvariant();
             if (flag == "s" || flag == "q" || flag == "silent" || flag == "quiet") silent = true;
+            // /D=C:\some\folder installs there. A second copy can be tried without touching the first.
+            if (flag.StartsWith("d=")) installDir = arg.Substring(arg.IndexOf('=') + 1).Trim().Trim('"');
             if (flag == "?" || flag == "help" || flag == "h")
             {
                 MessageBox.Show(
@@ -65,9 +68,10 @@ internal static class Setup
             var start = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = silent
+                Arguments = (silent
                     ? "-NoProfile -ExecutionPolicy Bypass -File install.ps1 -Quiet -NoLaunch"
-                    : "-NoProfile -ExecutionPolicy Bypass -File install.ps1",
+                    : "-NoProfile -ExecutionPolicy Bypass -File install.ps1")
+                    + (string.IsNullOrEmpty(installDir) ? string.Empty : " -InstallDir \"" + installDir + "\""),
                 WorkingDirectory = temp,
                 UseShellExecute = false,
                 CreateNoWindow = silent,

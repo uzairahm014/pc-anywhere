@@ -28,6 +28,7 @@ import { enableTailscaleServe, lanAddresses, reachableAddresses, tailscaleServeE
 import { setStartup, startupState } from './startup.js'
 import { addFirewallRule, runChecks } from './checks.js'
 import { ConnectionLog } from './connlog.js'
+import { UpdateChecker } from './update.js'
 import { dataDir } from './config.js'
 
 export type HostOptions = {
@@ -127,6 +128,8 @@ export class Host {
   private readonly installPath: string
   /** Who used the PC. It survives a restart. */
   private readonly connLog: ConnectionLog
+  /** The newest release, read once a day. */
+  private readonly updates: UpdateChecker
   /** The address both servers listen on. */
   readonly bindHost: string
 
@@ -175,6 +178,10 @@ export class Host {
     this.installPath = opts.installPath
     this.bindHost = opts.bindHost === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0'
     this.connLog = new ConnectionLog(path.join(dataDir(), 'connection-log.jsonl'))
+    this.updates = new UpdateChecker(this.version)
+    // On start and once a day after that. A failed check says so in the panel; it stops nothing.
+    void this.updates.check()
+    setInterval(() => void this.updates.check(), 24 * 60 * 60 * 1000).unref()
 
     this.stream.onVideoPacket = (packet) => {
       const payload = this.rewrite(packet, 'video')
@@ -831,6 +838,14 @@ export class Host {
         this.connLog.add('phone blocked', name, 'blocked from the PC panel')
       }
       json(res, 200, { revoked })
+      return
+    }
+    if (url.pathname === '/api/update' && method === 'GET') {
+      json(res, 200, this.updates.last)
+      return
+    }
+    if (url.pathname === '/api/update/check' && method === 'POST') {
+      json(res, 200, await this.updates.check(true))
       return
     }
     if (url.pathname === '/api/log' && method === 'GET') {

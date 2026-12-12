@@ -76,6 +76,9 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
     </div>
     <h2 style="margin-top:20px">Connection paths</h2>
     <div class="mono" id="urls"></div>
+    <h2 style="margin-top:20px">Updates</h2>
+    <div id="update-line" style="line-height:2">Reading the newest version…</div>
+    <div class="row"><button id="checkUpdates">Check for updates</button></div>
   </div>
 </div>
 
@@ -209,6 +212,30 @@ async function refresh(){
 }
 $('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
 $('phones').onclick=async(e)=>{const b=e.target.closest('button[data-block]');if(!b)return;if(!confirm('Block this phone? It loses access at once.'))return;await api('/api/devices/'+encodeURIComponent(b.dataset.block),{method:'DELETE'});refresh()};
+async function refreshUpdate(){
+  try{
+    const u=await api('/api/update');
+    $('update-line').innerHTML=updateHtml(u);
+  }catch(e){$('update-line').textContent='The update check could not be read: '+e.message}
+}
+function updateHtml(u){
+  const when=u.checkedAt?new Date(u.checkedAt).toLocaleString():'not yet';
+  if(u.newer&&u.latest){
+    const size=u.size?Math.round(u.size/1048576)+' MB':'';
+    return '<div><b>Version '+u.latest+' is ready</b> <a class="btn sm" id="updateDownload" href="'+u.url+'" target="_blank" rel="noreferrer">Download</a></div><div class="sub">You have '+u.current+' · '+size+' · checked '+when+'</div>';
+  }
+  if(u.latest){
+    return '<div>You have the newest version ('+u.current+').</div><div class="sub">Checked '+when+'</div>';
+  }
+  return '<div>The update check failed: '+(u.error||'no answer')+'.</div><div class="sub">It tries again later. This PC keeps working.</div>';
+}
+$('checkUpdates').onclick=async()=>{
+  $('update-line').textContent='Checking the release page...';
+  try{
+    const u=await api('/api/update/check',{method:'POST'});
+    $('update-line').innerHTML=updateHtml(u);
+  }catch(e){$('update-line').textContent='The update check failed: '+e.message}
+};
 async function refreshLog(){
   try{
     const log=await api('/api/log');
@@ -253,7 +280,7 @@ $('copy').onclick=async()=>{if(currentLink){await navigator.clipboard.writeText(
 $('openViewer').onclick=async()=>{const i=await api('/api/info');window.open(i.viewerUrl,'_blank')};
 $('restartStream').onclick=async()=>{await api('/api/stream/restart',{method:'POST'});refresh()};
 $('tailscale').onclick=async()=>{const t=await api('/api/net');alert('Tailscale: '+(t.tailscale.running?'running · '+(t.tailscale.dnsName||'no DNS name'):'not running'))};
-refresh(); refreshLog(); setInterval(refresh,5000); setInterval(refreshLog,10000);
+refresh(); refreshLog(); refreshUpdate(); setInterval(refresh,5000); setInterval(refreshLog,10000);
 </script></body></html>`
 }
 

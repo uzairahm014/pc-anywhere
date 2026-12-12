@@ -168,7 +168,22 @@ try {
   $form.AcceptButton = $ok
   $form.Controls.Add($ok)
 
-  [void]$form.ShowDialog()
+  $cancel = New-Object System.Windows.Forms.Button
+  $cancel.Text = 'Cancel'
+  $cancel.Left = 244; $cancel.Top = 128; $cancel.Width = 78; $cancel.Height = 28
+  $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+  $form.CancelButton = $cancel
+  $form.Controls.Add($cancel)
+
+  $answer = $form.ShowDialog()
+  if ($answer -ne [System.Windows.Forms.DialogResult]::OK) {
+    # Cancel leaves the PC as it was: the files and the entries this run made are removed again.
+    # The owner's data in %LOCALAPPDATA%\PCAnywhere is never touched here.
+    Write-Step 'Cancel: removing what setup just wrote...'
+    & (Join-Path $InstallDir 'uninstall.ps1') -Quiet -InstallDir $InstallDir
+    Write-Step 'Cancel: nothing is installed.'
+    exit 0
+  }
 
   if ($tickBoot.Checked) {
     Invoke-Host '--startup on'
