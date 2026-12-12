@@ -6,8 +6,9 @@ type Input = ReturnType<typeof useRemote>['input']
 /**
  * A gamepad on the phone screen. It sends real key presses to the PC, so it works in any game
  * that takes a keyboard: A is Enter, B is Esc, X is Space, Y is Tab, the stick and the D-pad are
- * the arrow keys, L2 and R2 hold Shift and Ctrl, and LMB and RMB click the mouse. The size follows
- * the screen (vmin and the safe areas), so it fits a small phone and a tablet in both directions.
+ * the arrow keys, L2 and R2 hold Shift and Ctrl, and LMB and RMB click the mouse. The four corners
+ * of the D-pad send R, F, 1 and 2. The size follows the screen (vmin and the safe areas), so it
+ * fits a small phone and a tablet in both directions.
  *
  * The stick has eight directions. A push to a corner holds two arrows at the same time, so a game
  * can move on a diagonal. Both arrows go up when the finger lifts.
@@ -139,6 +140,11 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
           <button className="pad-key left" aria-label="Left" {...hold('Left')}>◀</button>
           <button className="pad-key right" aria-label="Right" {...hold('Right')}>▶</button>
           <button className="pad-key down" aria-label="Down" {...hold('Down')}>▼</button>
+          {/* The four corners of the D-pad carry the keys a game asks for most. */}
+          <button className="pad-key corner tl" aria-label="Reload, R" {...hold('R')}>R</button>
+          <button className="pad-key corner tr" aria-label="Use, F" {...hold('F')}>F</button>
+          <button className="pad-key corner bl" aria-label="Key 1" {...hold('1')}>1</button>
+          <button className="pad-key corner br" aria-label="Key 2" {...hold('2')}>2</button>
         </div>
       </div>
 
