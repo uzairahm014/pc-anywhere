@@ -3,6 +3,7 @@ import { Icon, Logo } from '../components/Icon'
 import { AccessOff, isAccessOff } from '../components/AccessOff'
 import { Sheet } from '../components/Sheet'
 import { LiveCounter } from '../components/LiveCounter'
+import { PcFiles } from '../components/PcFiles'
 import { PcList } from '../components/PcList'
 import { PcTools } from '../components/PcTools'
 import { QuickActions } from '../components/QuickActions'
@@ -250,8 +251,7 @@ function QuickTools({
   const [clickNote, setClickNote] = useState<string | null>(null)
   const [mediaBusy, setMediaBusy] = useState<string | null>(null)
   const [mediaNote, setMediaNote] = useState<string | null>(null)
-  const [recent, setRecent] = useState<FileEntry[] | null>(null)
-  const [recentNote, setRecentNote] = useState<string | null>(null)
+
   const fileInput = useRef<HTMLInputElement>(null)
 
   // One capture at a time. A new tap waits for the picture in flight instead of
@@ -354,11 +354,6 @@ function QuickTools({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, monitor])
 
-  useEffect(() => {
-    void loadRecent()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   const pressKey = async (key: string, label: string) => {
     setMediaBusy(key)
     try {
@@ -368,36 +363,6 @@ function QuickTools({
       setMediaNote((err as Error).message)
     } finally {
       setMediaBusy(null)
-    }
-  }
-
-  const loadRecent = async () => {
-    try {
-      const result = await api<{ entries: FileEntry[] }>(session, '/api/fs/recent?limit=8')
-      setRecent(result.entries)
-    } catch (err) {
-      setRecentNote((err as Error).message)
-    }
-  }
-
-  const downloadRecent = async (entry: FileEntry) => {
-    setRecentNote(`Getting ${entry.name}…`)
-    try {
-      const response = await fetch(`${session.base}/api/fs/download?path=${encodeURIComponent(entry.path)}`, {
-        headers: { authorization: `Bearer ${session.token}` },
-      })
-      if (!response.ok) throw new Error(`The PC refused ${entry.name} (${response.status})`)
-      const url = URL.createObjectURL(await response.blob())
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = entry.name
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 20_000)
-      setRecentNote(`${entry.name} saved`)
-    } catch (err) {
-      setRecentNote((err as Error).message)
     }
   }
 
@@ -650,34 +615,7 @@ function QuickTools({
         {sendDone && <div className="tiny" style={{ marginTop: 8, color: '#9df0cd' }}>{sendDone}</div>}
       </div>
 
-      <div className="card">
-        <div className="card-head">
-          <h2>Newest files on the PC</h2>
-          <button className="btn sm" onClick={() => void loadRecent()}>
-            <Icon name="refresh" /> Refresh
-          </button>
-        </div>
-        {recent === null && <div className="tiny muted">Reading Desktop, Downloads, Documents and Pictures…</div>}
-        {recent?.length === 0 && <div className="tiny muted">No files in those folders yet.</div>}
-        {recent?.map((entry) => (
-          <button key={entry.path} className="list-row" onClick={() => void downloadRecent(entry)}>
-            <div className="row-icon">
-              <Icon name={entry.ext === '.jpg' || entry.ext === '.png' || entry.ext === '.jpeg' ? 'image' : entry.ext === '.mp4' || entry.ext === '.mov' ? 'video' : 'file'} />
-            </div>
-            <div className="grow" style={{ minWidth: 0 }}>
-              <div className="title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.name}</div>
-              <div className="meta">
-                {bytes(entry.size)} · {relativeTime(entry.mtime)}
-              </div>
-            </div>
-            <Icon name="download" className="muted" />
-          </button>
-        ))}
-        <div className="tiny muted" style={{ marginTop: 8 }}>
-          Tap a file to get it on this phone. For other folders, use Files.
-        </div>
-        {recentNote && <div className="tiny muted" style={{ marginTop: 6 }}>{recentNote}</div>}
-      </div>
+      <PcFiles session={session} />
     </>
   )
 }

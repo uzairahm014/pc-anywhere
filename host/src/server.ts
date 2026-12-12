@@ -912,6 +912,38 @@ export class Host {
     }
 
     // ---- files ----
+    // One folder for the phone: the one it already sends files to. A typed path opens another
+    // folder, as long as it is on an allowed drive.
+    if (url.pathname === '/api/fs/panel' && method === 'GET') {
+      const target = url.searchParams.get('path') || this.phoneFolder()
+      fs.mkdirSync(target, { recursive: true })
+      const listing = await this.files.list(target)
+      json(res, 200, { folder: listing.path, entries: listing.entries })
+      return
+    }
+    // A picture copied on the phone becomes a PNG in that same folder.
+    if (url.pathname === '/api/fs/clipboard-image' && method === 'POST') {
+      const payload = body as { data?: string; folder?: string }
+      const raw = String(payload.data ?? '').replace(/^data:image\/png;base64,/, '')
+      const image = Buffer.from(raw, 'base64')
+      if (image.length < 8 || image[0] !== 0x89 || image[1] !== 0x50 || image[2] !== 0x4e || image[3] !== 0x47) {
+        throw new Error('that is not a PNG picture')
+      }
+      if (image.length > 20 * 1024 * 1024) throw new Error('the picture is bigger than 20 MB')
+      const folder = payload.folder ? this.files.resolve(payload.folder) : this.phoneFolder()
+      fs.mkdirSync(folder, { recursive: true })
+      const stamp = new Date().toISOString().replace(/[:]/g, '-').slice(0, 19)
+      let name = `phone-image-${stamp}.png`
+      let destination = path.join(folder, name)
+      for (let copy = 2; fs.existsSync(destination); copy += 1) {
+        name = `phone-image-${stamp}-${copy}.png`
+        destination = path.join(folder, name)
+      }
+      fs.writeFileSync(destination, image)
+      this.auth.audit({ event: 'fs.clipboardImage', deviceId: authed.id, detail: `${name} ${image.length} bytes` })
+      json(res, 200, { name, path: destination, bytes: image.length, folder })
+      return
+    }
     if (url.pathname === '/api/fs/list' && method === 'GET') {
       const target = url.searchParams.get('path') || this.files.allowedRoots[0]
       json(res, 200, await this.files.list(target))
@@ -1101,6 +1133,11 @@ export class Host {
     const servers: Array<{ urls: string; username?: string; credential?: string }> = this.cfg.network.stun.map((urls) => ({ urls }))
     if (this.cfg.network.turn) servers.push(this.cfg.network.turn)
     return servers
+  }
+
+  /** The folder the phone sends files to, and the one it takes files from. */
+  private phoneFolder(): string {
+    return path.join(os.homedir(), 'Downloads', 'PC ANYWHERE')
   }
 
   private async startPipeline(patch: Partial<StreamOptions>): Promise<void> {
