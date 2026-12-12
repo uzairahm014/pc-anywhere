@@ -115,8 +115,11 @@ export class Setup {
     })
 
     // 5. Autostart at login (HKCU, no admin needed). The same switch the panel uses, so the
-    // launcher starts the host with no window and a tray icon.
-    try {
+    // launcher starts the host with no window and a tray icon. The installer sets
+    // PCA_SETUP_KEEP_AUTOSTART, because start-with-Windows is the owner's choice, not a default.
+    if (process.env.PCA_SETUP_KEEP_AUTOSTART === '1') {
+      say({ id: 'autostart', label: 'Start at login', status: 'ok', detail: 'left for the owner to choose' })
+    } else try {
       const state = await setStartup(true, this.exePath)
       say({
         id: 'autostart',
@@ -128,9 +131,14 @@ export class Setup {
       say({ id: 'autostart', label: 'Start at login', status: 'failed', detail: 'could not write the Run key' })
     }
 
-    // 6. Power policy: remote access needs the PC awake
-    await run('powercfg', ['/change', 'standby-timeout-ac', '0'])
-    say({ id: 'power', label: 'Sleep disabled while plugged in', status: 'fixed', detail: 'standby-timeout-ac = 0 (revert with powercfg /change standby-timeout-ac 20)' })
+    // 6. Power policy: remote access needs the PC awake. The installer sets PCA_SETUP_KEEP_POWER,
+    // because a setup program must not change the owner's power plan without a word.
+    if (process.env.PCA_SETUP_KEEP_POWER === '1') {
+      say({ id: 'power', label: 'Sleep', status: 'ok', detail: 'left as it is. The panel can turn sleep off later.' })
+    } else {
+      await run('powercfg', ['/change', 'standby-timeout-ac', '0'])
+      say({ id: 'power', label: 'Sleep disabled while plugged in', status: 'fixed', detail: 'standby-timeout-ac = 0 (revert with powercfg /change standby-timeout-ac 20)' })
+    }
 
     // 7. Helper binary
     const helperPath = path.join(path.dirname(this.exePath), 'PCAnywhere.Helper.exe')

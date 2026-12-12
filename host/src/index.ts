@@ -16,6 +16,7 @@ import { findFfmpeg } from './ffmpeg.js'
 import { lanAddresses, reachableAddresses, tailscaleStatus } from './network.js'
 import { startTray } from './tray.js'
 import { Setup } from './setup.js'
+import { setStartup } from './startup.js'
 import { qrTerminal, pairLink } from './qr.js'
 import { installFingerprint } from './identity.js'
 
@@ -98,6 +99,14 @@ async function main(): Promise<void> {
     }
     console.log('\n' + Setup.summary(steps) + '\n')
     if (!flags.has('--headless')) return
+  }
+
+  // The installer uses this: `--startup on` writes the sign-in entry, `--startup off` removes it.
+  if (flags.has('--startup')) {
+    const on = args.includes('on')
+    const state = await setStartup(on, exePath)
+    console.log(`Start with Windows: ${state.enabled ? 'on' : 'off'} (${state.key})`)
+    return
   }
 
   const ffmpeg = findFfmpeg(cfg.ffmpegPath)

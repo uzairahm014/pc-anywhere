@@ -26,6 +26,25 @@ testing, and what did not, is stated in `docs/TESTING.md`.
 
 ---
 
+## Install on Windows
+
+One file: `PCAnywhere-Setup-1.0.0.exe` (66.4 MB) from the
+[v1.0.0 release](https://github.com/uzairahm014/pc-anywhere/releases/tag/v1.0.0).
+
+- It installs for you only, in `%LOCALAPPDATA%\Programs\PCAnywhere`. Windows asks for no
+  administrator.
+- It adds a Start menu entry, `PC ANYWHERE`, that starts the host and the tray icon, and an
+  `Uninstall PC ANYWHERE` entry next to it. Windows → Settings → Apps shows the same app.
+- At the end it asks two questions: **Start PC ANYWHERE now** (ticked) and **Start PC ANYWHERE
+  with Windows** (not ticked). Start with Windows is off unless you tick it.
+- A silent install is `PCAnywhere-Setup-1.0.0.exe /S`. It installs with no window and starts
+  nothing.
+- Uninstall removes the files, both Start menu entries, the Windows entry, the sign-in value and
+  the firewall rules. Your pairings stay in `%LOCALAPPDATA%\PCAnywhere` unless you add
+  `-PurgeData`.
+
+`SHA256SUMS.txt` sits beside the installer on the release page.
+
 ## Quick start
 
 ```bash

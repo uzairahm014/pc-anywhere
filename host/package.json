@@ -13,6 +13,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "build:exe": "node scripts/build-exe.mjs",
+    "build:installer": "node scripts/build-installer.mjs",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
     "test": "node --test test/*.test.mjs"
