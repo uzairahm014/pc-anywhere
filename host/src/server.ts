@@ -27,6 +27,8 @@ import { clamp, id, now } from './util.js'
 import { enableTailscaleServe, lanAddresses, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
 import { setStartup, startupState } from './startup.js'
 import { addFirewallRule, runChecks } from './checks.js'
+import { ConnectionLog } from './connlog.js'
+import { dataDir } from './config.js'
 
 export type HostOptions = {
   cfg: Config
@@ -123,6 +125,8 @@ export class Host {
   private readonly tls: { key: string; cert: string } | null
   private readonly ffmpeg: string
   private readonly installPath: string
+  /** Who used the PC. It survives a restart. */
+  private readonly connLog: ConnectionLog
   /** The address both servers listen on. */
   readonly bindHost: string
 
@@ -170,6 +174,7 @@ export class Host {
     this.ffmpeg = opts.ffmpeg
     this.installPath = opts.installPath
     this.bindHost = opts.bindHost === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0'
+    this.connLog = new ConnectionLog(path.join(dataDir(), 'connection-log.jsonl'))
 
     this.stream.onVideoPacket = (packet) => {
       const payload = this.rewrite(packet, 'video')
@@ -450,6 +455,7 @@ export class Host {
         json(res, 401, { error: result.reason })
         return
       }
+      this.connLog.add('phone paired', String(payload.deviceName ?? 'iPhone'), String(payload.platform ?? 'unknown'))
       json(res, 200, {
         deviceId: result.device.id,
         token: result.token,
@@ -578,6 +584,7 @@ export class Host {
         throw new Error('the file was empty')
       }
       this.auth.audit({ event: 'send.to.pc', deviceId: authed.id, deviceName: authed.name, detail: `${name} (${bytes} bytes)` })
+      this.connLog.add('file sent', authed.name, `${name} (${bytes} bytes) from the phone to the PC`)
       json(res, 200, { path: destination, folder, bytes })
       return
     }
@@ -817,9 +824,27 @@ export class Host {
       return
     }
     if (segments[0] === 'api' && segments[1] === 'devices' && segments[2] && method === 'DELETE') {
+      const name = this.auth.devices().find((device) => device.id === segments[2])?.name ?? segments[2]
       const revoked = this.auth.revoke(segments[2])
-      if (revoked) this.cutDevice(segments[2])
+      if (revoked) {
+        this.cutDevice(segments[2])
+        this.connLog.add('phone blocked', name, 'blocked from the PC panel')
+      }
       json(res, 200, { revoked })
+      return
+    }
+    if (url.pathname === '/api/log' && method === 'GET') {
+      json(res, 200, { lines: this.connLog.text(), entries: this.connLog.list() })
+      return
+    }
+    if (url.pathname === '/api/log/export' && method === 'POST') {
+      const result = this.connLog.exportTo(path.dirname(this.installPath))
+      json(res, 200, result)
+      return
+    }
+    if (url.pathname === '/api/log/clear' && method === 'POST') {
+      this.connLog.clear()
+      json(res, 200, { ok: true })
       return
     }
     if (url.pathname === '/api/devices/revoke-all' && method === 'POST') {
@@ -855,14 +880,17 @@ export class Host {
     if (url.pathname === '/api/stream/offer' && method === 'POST') {
       const payload = body as { sdp?: string; codec?: Codec; fps?: number; bitrate?: number; monitor?: number; fit?: boolean; audio?: boolean }
       if (!payload.sdp) throw new Error('sdp required')
-      await this.startPipeline({
-        codec: payload.codec,
-        fps: payload.fps,
-        bitrateMbps: payload.bitrate,
-        monitor: payload.monitor,
-        fit: payload.fit,
-        audio: payload.audio,
-      })
+      await this.startPipeline(
+        {
+          codec: payload.codec,
+          fps: payload.fps,
+          bitrateMbps: payload.bitrate,
+          monitor: payload.monitor,
+          fit: payload.fit,
+          audio: payload.audio,
+        },
+        authed.name,
+      )
       const params = await this.stream.waitForParamSets(3000)
       const peer = new WebRtcPeer(this.log, this.iceServers())
       // The phone microphone comes back on the same peer connection and is counted here.
@@ -876,9 +904,11 @@ export class Host {
       return
     }
     if (url.pathname === '/api/stream/stop' && method === 'POST') {
+      const wasRunning = this.stream.running
       for (const peer of this.peers) await peer.close()
       this.peers.clear()
       await this.stream.stop()
+      if (wasRunning) this.connLog.add('stream stopped', authed.name, 'the phone closed the picture')
       json(res, 200, { ok: true })
       return
     }
@@ -888,11 +918,14 @@ export class Host {
       const payload = body as { height?: number; fps?: number; bitrateMbps?: number }
       // A chosen bitrate must stay, or the automatic change would undo it seconds later.
       if (payload.bitrateMbps !== undefined) this.bitrateChosenAt = now()
-      await this.startPipeline({
-        height: payload.height === undefined ? undefined : clamp(Number(payload.height), 0, 4320),
-        fps: payload.fps,
-        bitrateMbps: payload.bitrateMbps,
-      })
+      await this.startPipeline(
+        {
+          height: payload.height === undefined ? undefined : clamp(Number(payload.height), 0, 4320),
+          fps: payload.fps,
+          bitrateMbps: payload.bitrateMbps,
+        },
+        authed.name,
+      )
       this.log.info('quality change applied', {
         height: this.stream.options.height || 'native',
         fps: this.stream.options.fps,
@@ -1003,6 +1036,7 @@ export class Host {
       }
       res.writeHead(200, { 'content-length': size })
       await pipeline(stream, res)
+      this.connLog.add('file received', authed.name, `${path.basename(target)} (${size} bytes) from the PC to the phone`)
       return
     }
     if (url.pathname === '/api/fs/upload' && method === 'POST') {
@@ -1140,7 +1174,7 @@ export class Host {
     return path.join(os.homedir(), 'Downloads', 'PC ANYWHERE')
   }
 
-  private async startPipeline(patch: Partial<StreamOptions>): Promise<void> {
+  private async startPipeline(patch: Partial<StreamOptions>, phone = ''): Promise<void> {
     const monitors = await this.helper.monitors()
     const index = clamp(Number(patch.monitor ?? this.cfg.stream.monitor), 0, Math.max(0, monitors.length - 1))
     const monitor = monitors[index]
@@ -1167,7 +1201,16 @@ export class Host {
         this.stream.options.audio === options.audio
       if (same) return
     }
+    const wasRunning = this.stream.running
     await this.stream.start(options)
+    if (!wasRunning) {
+      const height = this.stream.options.height
+      this.connLog.add(
+        'stream started',
+        phone || 'unknown phone',
+        `${height ? `${height}p` : 'native'} at ${this.stream.options.fps} fps, ${this.stream.options.bitrateMbps} Mbps`,
+      )
+    }
     this.cfg.stream.codec = this.stream.options.codec
     this.cfg.stream.fps = this.stream.options.fps
     this.cfg.stream.bitrateMbps = this.stream.options.bitrateMbps

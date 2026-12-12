@@ -94,6 +94,17 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
   </div>
 </div>
 
+<div class="card" style="margin-top:18px" id="log-card">
+  <h2>Connection log</h2>
+  <div class="sub">One line per event: the time, the phone and what happened. The last 200 lines stay on this PC.</div>
+  <div id="connlog" class="mono" style="margin-top:12px;max-height:280px;overflow:auto;line-height:1.9;white-space:pre-wrap">Reading…</div>
+  <div class="row">
+    <button id="exportLog">Export the log</button>
+    <button id="clearLog">Clear the log</button>
+  </div>
+  <div class="sub" id="logNote" style="margin-top:10px"></div>
+</div>
+
 <div class="card" style="margin-top:18px" id="setup-card">
   <h2>First-run check</h2>
   <div id="setup"><div class="sub">Press the button. Each line says pass or fail, and how to fix it.</div></div>
@@ -198,6 +209,24 @@ async function refresh(){
 }
 $('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
 $('phones').onclick=async(e)=>{const b=e.target.closest('button[data-block]');if(!b)return;if(!confirm('Block this phone? It loses access at once.'))return;await api('/api/devices/'+encodeURIComponent(b.dataset.block),{method:'DELETE'});refresh()};
+async function refreshLog(){
+  try{
+    const log=await api('/api/log');
+    $('connlog').textContent=log.lines.length?log.lines.slice().reverse().join(String.fromCharCode(10)):'No events yet.';
+  }catch(e){$('connlog').textContent='The log could not be read: '+e.message}
+}
+$('exportLog').onclick=async()=>{
+  try{
+    const result=await api('/api/log/export',{method:'POST'});
+    $('logNote').textContent='Wrote '+result.lines+' line(s) to '+result.path;
+  }catch(e){$('logNote').textContent='The export failed: '+e.message}
+};
+$('clearLog').onclick=async()=>{
+  if(!confirm('Clear the connection log? This deletes every line, and it cannot be undone.'))return;
+  await api('/api/log/clear',{method:'POST'});
+  $('logNote').textContent='The log is empty.';
+  await refreshLog();
+};
 $('runCheck').onclick=async()=>{
   $('setup').innerHTML='<div class="sub">Checking…</div>';
   $('setupNote').textContent='';
@@ -224,7 +253,7 @@ $('copy').onclick=async()=>{if(currentLink){await navigator.clipboard.writeText(
 $('openViewer').onclick=async()=>{const i=await api('/api/info');window.open(i.viewerUrl,'_blank')};
 $('restartStream').onclick=async()=>{await api('/api/stream/restart',{method:'POST'});refresh()};
 $('tailscale').onclick=async()=>{const t=await api('/api/net');alert('Tailscale: '+(t.tailscale.running?'running · '+(t.tailscale.dnsName||'no DNS name'):'not running'))};
-refresh(); setInterval(refresh,5000);
+refresh(); refreshLog(); setInterval(refresh,5000); setInterval(refreshLog,10000);
 </script></body></html>`
 }
 
