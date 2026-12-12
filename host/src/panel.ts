@@ -136,12 +136,21 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
   </p>
 </div>
 
-<div class="card" style="margin-top:18px">
-  <h2>Paired phones</h2>
-  <div id="phones"><div class="sub">Reading…</div></div>
+<div class="card" style="margin-top:18px" id="phones-card">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+    <h2 style="margin:0">Paired phones</h2>
+    <button id="blockAllPhones" disabled>Block all phones</button>
+  </div>
+  <div id="phones" style="margin-top:10px"><div class="sub">Reading…</div></div>
+  <div id="phonesMore" style="margin-top:10px;display:none">
+    <span class="sub" id="phonesMoreText"></span>
+    <button id="showAllPhones">Show all</button>
+  </div>
+  <div class="sub" id="phonesNote" style="margin-top:10px"></div>
   <p class="sub" style="margin:12px 0 0;line-height:1.6">
     Block cuts that phone off at once: its link closes, the picture stops, and the phone shows
-    “Blocked by the PC”. The phone must pair again with a new code.
+    “Blocked by the PC”. The phone must pair again with a new code. The list shows the 10 newest
+    phones.
   </p>
 </div>
 
@@ -152,7 +161,7 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
     <li>Tailscale is the free path off your home network. Install the Tailscale app on the iPhone once and sign in with the same account.</li>
     <li>If Tailscale HTTPS is enabled for your tailnet, the PC gets a trusted certificate and no browser warning appears.</li>
     <li>Pairing codes are one-time, six digits, and expire after 5 minutes.</li>
-    <li>Three wrong codes make the PC wait 60 seconds before it takes another try.</li>
+    <li>Ten pairing tries a minute for each address. The eleventh waits 60 seconds.</li>
   </ul>
 </div>
 <footer>PC ANYWHERE host · all traffic is encrypted · pairing codes are single use</footer>
@@ -171,6 +180,17 @@ setInterval(()=>{
     : 'Code ended. Making a new one…';
 },1000);
 async function api(path,opts){const r=await fetch(path,{cache:'no-store',...opts});if(!r.ok)throw new Error(await r.text());return r.headers.get('content-type')?.includes('json')?r.json():r.text()}
+// The list holds every phone, but the page shows only the newest few, so it cannot grow without end.
+const PHONE_PREVIEW=10;
+let showAllPhones=false;
+function renderPhones(phones){
+  const shown=showAllPhones?phones:phones.slice(0,PHONE_PREVIEW);
+  $('phones').innerHTML=shown.map(x=>'<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1"><div>'+x.name+'</div><div class="sub">'+(x.platform||'phone')+' · last seen '+new Date(x.lastSeen).toLocaleString()+'</div></div><button data-block="'+x.id+'">Block</button></div>').join('')||'<div class="sub">No phones paired yet</div>';
+  const more=phones.length>PHONE_PREVIEW&&!showAllPhones;
+  $('phonesMore').style.display=more?'block':'none';
+  $('phonesMoreText').textContent=more?('Showing the 10 newest of '+phones.length+' phones.'):'';
+  $('blockAllPhones').disabled=phones.length===0;
+}
 async function refresh(){
   try{
     const info=await api('/api/info');
@@ -193,7 +213,7 @@ async function refresh(){
     $('startKey').textContent=boot.key+'  ·  '+boot.command;
     const dev=await api('/api/devices');
     const phones=(dev.devices||[]).filter(x=>x.id!=='local').sort((a,b)=>b.lastSeen-a.lastSeen);
-    $('phones').innerHTML=phones.map(x=>'<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1"><div>'+x.name+'</div><div class="sub">'+(x.platform||'phone')+' · last seen '+new Date(x.lastSeen).toLocaleString()+'</div></div><button data-block="'+x.id+'">Block</button></div>').join('')||'<div class="sub">No phones paired yet</div>';
+    renderPhones(phones);
     if(info.pairing&&info.pairing.active){
       const link=await api('/api/pair/link');
       // The QR holds the link and the live code. A new code means a new picture.
@@ -218,6 +238,17 @@ async function refresh(){
 }
 $('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
 $('phones').onclick=async(e)=>{const b=e.target.closest('button[data-block]');if(!b)return;if(!confirm('Block this phone? It loses access at once.'))return;await api('/api/devices/'+encodeURIComponent(b.dataset.block),{method:'DELETE'});refresh()};
+$('showAllPhones').onclick=()=>{showAllPhones=true;refresh()};
+$('blockAllPhones').onclick=async()=>{
+  if(!confirm('Block all phones? Every phone loses access at once and the picture stops. Each phone must pair again with a new code.'))return;
+  $('blockAllPhones').disabled=true;
+  try{
+    const result=await api('/api/devices/revoke-all',{method:'POST'});
+    $('phonesNote').textContent='Blocked '+result.revoked+' phone(s). They must pair again.';
+    showAllPhones=false;
+    await refresh();
+  }catch(e){$('phonesNote').textContent='The phones were not blocked: '+e.message;$('blockAllPhones').disabled=false}
+};
 async function refreshSecurity(){
   try{
     const s=await api('/api/security');

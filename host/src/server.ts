@@ -894,8 +894,17 @@ export class Host {
       return
     }
     if (url.pathname === '/api/devices/revoke-all' && method === 'POST') {
-      this.auth.revokeAll()
-      json(res, 200, { ok: true })
+      const blocked = this.auth.revokeAll()
+      for (const id of blocked) this.cutDevice(id)
+      // Every viewer was a phone, so the picture has no one left to watch it.
+      const wasRunning = this.stream.running
+      for (const peer of this.peers) await peer.close()
+      this.peers.clear()
+      await this.stream.stop()
+      if (wasRunning) this.connLog.add('stream stopped', authed.name, 'every phone was blocked')
+      if (blocked.length) this.connLog.add('phone blocked', `${blocked.length} phones`, 'every phone was blocked from the PC panel')
+      this.securityCache = null
+      json(res, 200, { ok: true, revoked: blocked.length })
       return
     }
     if (url.pathname === '/api/audit' && method === 'GET') {

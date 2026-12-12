@@ -38,9 +38,10 @@ Last run on this machine (Windows 11 26300, Ryzen 9 9950X3D, RTX 5070 Ti, driver
 | eleven pairing tries from one address: the eleventh gets 429 with a wait line | ten wrong codes answer 401, the eleventh answers `429 Too many pairing tries from this address. Wait 60 second(s), then try again.` with `retry-after: 60` | PASS |
 | sixty requests a minute per phone, then 429 with a wait line | 60 calls answer 200, call 61 answers `429 This phone is sending too many requests. Wait 60 second(s), then try again.` | PASS |
 | five picture starts a minute per phone, then 429 | five starts answer 200, the sixth answers `429`, so the limit sits in front of the encoder | PASS |
+| Block all phones removes every phone and stops the picture | two phones paired on the second host, a real picture started, then `POST /api/devices/revoke-all`: the answer is `{"ok":true,"revoked":2}`, the list is empty, both tokens answer 401, and `/api/info` reports `streamRunning: false` | PASS |
 | the self-signed certificate has a real subject and dates, and the phone link is https | `X509Certificate` reads `CN=HOMECP`, valid `Dec 12 16:04:16 2026 GMT` to `Dec 9 16:04:16 2036 GMT`; `/api/pair/link` answers with an `https://` address | PASS |
 
-Thirty of thirty passed (`node --test test/*.test.mjs`: twenty-eight end-to-end tests against
+Thirty-one of thirty-one passed (`node --test test/*.test.mjs`: twenty-nine end-to-end tests against
 a live host, two fingerprint tests). The rate limits live on the host, so the suite's own host raises
 them through `PCA_API_LIMIT`, `PCA_PAIR_LIMIT` and `PCA_STREAM_LIMIT`: it sends far more than 60 calls
 a minute on purpose. The limits themselves run at their real values on their own hosts (ports 18790 to

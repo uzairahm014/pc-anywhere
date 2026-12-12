@@ -154,10 +154,18 @@ export class Auth {
     return true
   }
 
-  revokeAll(): void {
-    for (const d of this.cfg.devices) d.revoked = true
+  /** Blocks every paired phone and answers their ids. The PC's own panel entry stays, so the
+   *  panel does not lock itself out. */
+  revokeAll(): string[] {
+    const blocked: string[] = []
+    for (const d of this.cfg.devices) {
+      if (d.id === 'local' || d.revoked) continue
+      d.revoked = true
+      blocked.push(d.id)
+    }
     this.save()
-    this.audit({ event: 'device.revokedAll' })
+    this.audit({ event: 'device.revokedAll', detail: `${blocked.length} phone(s)` })
+    return blocked
   }
 
   devices(): Array<Omit<Device, 'secretHash'>> {

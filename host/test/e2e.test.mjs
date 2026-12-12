@@ -779,3 +779,41 @@ test('the self-signed certificate has a real subject and dates, and the phone li
   // are https, and the phone link says which one it is.
   assert.ok(['self-signed', 'tailscale', 'files'].includes(link.json.kind), `the link must name its TLS kind, got ${link.json.kind}`)
 })
+
+test('Block all phones removes every phone and stops the picture', async () => {
+  const host = await startExtraHost({}, 18778, 18779)
+  try {
+    const phones = []
+    for (const name of ['First phone', 'Second phone']) {
+      const qr = await request('GET', '/api/pair/qr', { base: host.base })
+      const claim = await request('POST', '/api/pair/claim', {
+        base: host.base,
+        body: { code: qr.json.code, deviceName: name, platform: 'test' },
+      })
+      assert.equal(claim.status, 200, claim.text)
+      phones.push(claim.json.token)
+    }
+    const before = await request('GET', '/api/devices', { base: host.base })
+    assert.equal(before.json.devices.filter((d) => d.id !== 'local').length, 2, 'two phones are paired')
+
+    // A real picture, so the block has something to stop.
+    const started = await request('POST', '/api/stream/start', { base: host.base, token: phones[0], body: {} })
+    assert.equal(started.status, 200, started.text)
+
+    const blocked = await request('POST', '/api/devices/revoke-all', { base: host.base })
+    assert.equal(blocked.status, 200, blocked.text)
+    assert.equal(blocked.json.revoked, 2)
+    console.log('block all answer:', JSON.stringify(blocked.json))
+
+    const after = await request('GET', '/api/devices', { base: host.base })
+    assert.equal(after.json.devices.filter((d) => d.id !== 'local').length, 0, 'no phone is left in the list')
+    for (const token of phones) {
+      const attempt = await request('GET', '/api/system', { base: host.base, token })
+      assert.equal(attempt.status, 401, 'a blocked phone must not reach the PC')
+    }
+    const info = await request('GET', '/api/info', { base: host.base })
+    assert.equal(info.json.streamRunning, false, 'the picture must stop with the last phone')
+  } finally {
+    await host.stop()
+  }
+})
