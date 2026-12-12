@@ -9,6 +9,7 @@ import { PcTools } from '../components/PcTools'
 import { QuickActions } from '../components/QuickActions'
 import { api, saveSession, type FileEntry, type Session, type SystemInfo } from '../lib/api'
 import { bytes, quality, relativeTime } from '../lib/format'
+import { loadList, pushList, siteName } from '../lib/keep'
 import type { HostState } from '../lib/useHost'
 import type { TabId } from '../App'
 
@@ -231,6 +232,11 @@ export function ConnectView({
 
 type ScreenShot = { image: string; width: number; height: number; bytes: number; at: number }
 
+const LINK_KEY = 'pcanywhere.links.v1'
+const CLIP_KEY = 'pcanywhere.clipboard.v1'
+/** Four sites people open on the big screen from bed. Shown only until a real link is opened. */
+const PRESET_LINKS = ['https://youtube.com', 'https://netflix.com', 'https://open.spotify.com', 'https://twitch.tv']
+
 /** Two things the phone cannot get on its own: a look at the PC screen, and the PC clipboard. */
 function QuickTools({
   session,
@@ -252,6 +258,9 @@ function QuickTools({
   const [link, setLink] = useState('')
   const [openBusy, setOpenBusy] = useState(false)
   const [openNote, setOpenNote] = useState<string | null>(null)
+  // Links opened before and clipboard texts stay on this phone, so a second visit is one tap.
+  const [links, setLinks] = useState<string[]>(() => loadList(LINK_KEY, 4))
+  const [clips, setClips] = useState<string[]>(() => loadList(CLIP_KEY, 5))
   const [sendNote, setSendNote] = useState<string | null>(null)
   const [sendBusy, setSendBusy] = useState(false)
   const [sendPercent, setSendPercent] = useState<number | null>(null)
@@ -321,6 +330,7 @@ function QuickTools({
       const result = await api<{ text: string }>(session, '/api/clipboard')
       setText(result.text)
       setClipNote(result.text ? 'Copied from the PC' : 'The PC clipboard is empty')
+      if (result.text) setClips(pushList(CLIP_KEY, result.text, 5))
     } catch (err) {
       setClipNote((err as Error).message)
     } finally {
@@ -333,6 +343,7 @@ function QuickTools({
     try {
       await api(session, '/api/clipboard', { method: 'POST', body: JSON.stringify({ text }) })
       setClipNote('Sent to the PC clipboard · press Ctrl+V on the PC')
+      setClips(pushList(CLIP_KEY, text, 5))
     } catch (err) {
       setClipNote((err as Error).message)
     } finally {
@@ -378,12 +389,14 @@ function QuickTools({
     }
   }
 
-  const openOnPc = async () => {
+  const openOnPc = async (target = link) => {
+    if (!target.trim()) return
     setOpenBusy(true)
     setOpenNote(null)
     try {
-      const result = await api<{ opened: string }>(session, '/api/open', { method: 'POST', body: JSON.stringify({ target: link.trim() }) })
+      const result = await api<{ opened: string }>(session, '/api/open', { method: 'POST', body: JSON.stringify({ target: target.trim() }) })
       setOpenNote(`Opened on the PC: ${result.opened}`)
+      setLinks(pushList(LINK_KEY, target.trim(), 4))
     } catch (err) {
       setOpenNote((err as Error).message)
     } finally {
@@ -552,6 +565,20 @@ function QuickTools({
           </button>
         </div>
         {clipNote && <div className="tiny muted" style={{ marginTop: 8 }}>{clipNote}</div>}
+        {clips.length > 0 && (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+              {clips.map((item) => (
+                <button key={item} className="btn sm" title={item} onClick={() => setText(item)}>
+                  {item.length > 22 ? `${item.slice(0, 22)}…` : item}
+                </button>
+              ))}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 8 }}>
+              Tap a saved text to put it back in the box. These last five stay on this phone.
+            </div>
+          </>
+        )}
       </div>
 
       <div className="card">
@@ -601,8 +628,26 @@ function QuickTools({
         <button className="btn sm block" onClick={() => void openOnPc()} disabled={openBusy || !link.trim()}>
           <Icon name="arrow-right" /> {openBusy ? 'Opening…' : 'Open on the PC'}
         </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+          {(links.length ? links : PRESET_LINKS).map((url) => (
+            <button
+              key={url}
+              className="btn sm"
+              title={url}
+              disabled={openBusy}
+              onClick={() => {
+                setLink(url)
+                void openOnPc(url)
+              }}
+            >
+              <Icon name="arrow-right" /> {siteName(url)}
+            </button>
+          ))}
+        </div>
         <div className="tiny muted" style={{ marginTop: 8 }}>
-          Paste a video, article or map link. It opens in the browser on the PC, so the big screen shows it.
+          {links.length
+            ? 'Links you opened before are here on this phone. One tap opens it again on the PC.'
+            : 'Paste a video, article or map link. It opens in the browser on the PC. Links you open stay here on this phone.'}
         </div>
         {openNote && <div className="tiny muted" style={{ marginTop: 8 }}>{openNote}</div>}
       </div>

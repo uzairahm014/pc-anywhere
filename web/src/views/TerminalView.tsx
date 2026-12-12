@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
-import { ConfirmSheet } from '../components/Sheet'
+import { ConfirmSheet, Sheet } from '../components/Sheet'
 import { api, type Session, type TerminalResult } from '../lib/api'
+import { loadList, pushList } from '../lib/keep'
 
 type Line = { kind: 'in' | 'out' | 'err' | 'dim'; text: string }
+
+const CMD_KEY = 'pcanywhere.commands.v1'
+const CMD_LIMIT = 20
 
 export function TerminalView({ session }: { session: Session }) {
   const [lines, setLines] = useState<Line[]>([
@@ -15,6 +19,9 @@ export function TerminalView({ session }: { session: Session }) {
   const [history, setHistory] = useState<string[]>([])
   const [historyIndex, setHistoryIndex] = useState(-1)
   const [elevateOpen, setElevateOpen] = useState(false)
+  // The last twenty commands stay on this phone, so a command used again is one tap away.
+  const [recent, setRecent] = useState<string[]>(() => loadList(CMD_KEY, CMD_LIMIT))
+  const [savedOpen, setSavedOpen] = useState(false)
   const outputRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -29,6 +36,7 @@ export function TerminalView({ session }: { session: Session }) {
     setBusy(true)
     setHistory((prev) => [text, ...prev].slice(0, 60))
     setHistoryIndex(-1)
+    setRecent(pushList(CMD_KEY, text, CMD_LIMIT))
     try {
       const result = await api<TerminalResult>(session, '/api/term/run', {
         method: 'POST',
@@ -72,6 +80,9 @@ export function TerminalView({ session }: { session: Session }) {
             <option value="powershell">PowerShell</option>
             <option value="cmd">Command Prompt</option>
           </select>
+          <button className="btn sm" onClick={() => setSavedOpen(true)}>
+            <Icon name="star" /> Saved
+          </button>
           <button className="btn sm" onClick={() => setLines([])}>Clear</button>
           {busy && (
             <button className="btn sm danger" onClick={() => void cancel()}>
@@ -145,6 +156,37 @@ export function TerminalView({ session }: { session: Session }) {
           browser terminal has no Windows console host.
         </div>
       </div>
+
+      <Sheet open={savedOpen} title="Saved commands" onClose={() => setSavedOpen(false)}>
+        <div className="sheet-body">
+          {recent.length === 0 && (
+            <div className="tiny muted" style={{ lineHeight: 1.7 }}>
+              No command yet. Every command you run goes onto this list, which stays on this phone.
+            </div>
+          )}
+          <div className="list">
+            {recent.map((item) => (
+              <button
+                key={item}
+                className="list-row"
+                style={{ width: '100%', background: 'transparent', border: 0, color: 'inherit', textAlign: 'left' }}
+                onClick={() => {
+                  setCommand(item)
+                  setSavedOpen(false)
+                }}
+              >
+                <div className="row-icon">
+                  <Icon name="terminal" />
+                </div>
+                <div className="grow">
+                  <div className="title mono break" style={{ fontSize: 12.5, fontWeight: 500 }}>{item}</div>
+                </div>
+                <Icon name="chevron-right" className="muted" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </Sheet>
 
       <ConfirmSheet
         open={elevateOpen}
