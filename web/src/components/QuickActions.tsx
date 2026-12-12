@@ -4,7 +4,7 @@ import { api, type Session } from '../lib/api'
 import { ACTION_GROUPS, ACTIONS, type PcAction } from '../lib/actions'
 
 /**
- * Fifty one-tap actions on the Connect screen: links for the big screen, Windows keys and the
+ * A hundred one-tap actions on the Connect screen: links for the big screen, Windows keys and the
  * PC sound keys. The card starts closed so the picture stays near the top of the phone.
  */
 export function QuickActions({ session }: { session: Session }) {
@@ -65,13 +65,13 @@ export function QuickActions({ session }: { session: Session }) {
       <div className="card-head">
         <h2>One-tap actions</h2>
         <button className={`btn sm ${open ? 'primary' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
-          <Icon name={open ? 'chevron-right' : 'grid'} /> {open ? 'Hide' : 'Show 50'}
+          <Icon name={open ? 'chevron-right' : 'grid'} /> {open ? 'Hide' : `Show ${ACTIONS.length}`}
         </button>
       </div>
       {!open && (
         <div className="tiny muted" style={{ lineHeight: 1.7 }}>
-          Fifty useful things for the PC: open a site on the big screen, press a Windows key, change the
-          sound. All of them act on the real PC.
+          A hundred useful things for the PC: open a site on the big screen, press a Windows key, change the
+          sound, press a single key. All of them act on the real PC.
         </div>
       )}
       {open && (
@@ -81,7 +81,7 @@ export function QuickActions({ session }: { session: Session }) {
             <input
               id="pca-action-find"
               className="input"
-              placeholder="Search 50 actions"
+              placeholder={`Search ${ACTIONS.length} actions`}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               autoCapitalize="off"
@@ -111,8 +111,8 @@ export function QuickActions({ session }: { session: Session }) {
             </div>
           ))}
           <div className="tiny muted" style={{ marginTop: 10 }}>
-            {shown.length} of 50 actions. The keys go to the window that has focus on the PC. Cut, Close tab and
-            Lock the PC ask for a second tap.
+            {shown.length} of {ACTIONS.length} actions. The keys go to the window that has focus on the PC.
+            Cut, Close tab, Close window and Lock the PC ask for a second tap.
           </div>
         </>
       )}

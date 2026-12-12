@@ -1,7 +1,7 @@
 /**
- * Fifty one-tap actions for the Connect screen. Every action uses a host route that already
- * exists: /api/open for links, /api/pc/key for keys, /api/media for sound keys. Nothing here
- * holds its own state, so a failed action shows the real error from the PC.
+ * One hundred one-tap actions for the Connect screen. Every action uses a host route that
+ * already exists: /api/open for links, /api/pc/key for keys, /api/media for sound keys. Nothing
+ * here holds its own state, so a failed action shows the real error from the PC.
  */
 
 export type ActionGroup = 'Web' | 'Windows' | 'Window' | 'Editing' | 'Sound'
@@ -14,7 +14,7 @@ export type PcAction = Common &
   (
     | { kind: 'open'; target: string }
     | { kind: 'keys'; keys: string[] }
-    | { kind: 'media'; key: 'playpause' | 'next' | 'prev' | 'mute' | 'volup' | 'voldown' }
+    | { kind: 'media'; key: 'playpause' | 'next' | 'prev' | 'stop' | 'mute' | 'volup' | 'voldown' }
   )
 
 const link = (id: string, label: string, target: string, hint: string): PcAction => ({
@@ -38,7 +38,7 @@ const key = (id: string, label: string, keys: string[], group: ActionGroup, hint
   done: `${hint} sent to the PC`,
 })
 
-const media = (id: string, label: string, mediaKey: 'playpause' | 'next' | 'prev' | 'mute' | 'volup' | 'voldown', hint: string): PcAction => ({
+const media = (id: string, label: string, mediaKey: 'playpause' | 'next' | 'prev' | 'stop' | 'mute' | 'volup' | 'voldown', hint: string): PcAction => ({
   id,
   label,
   group: 'Sound',
@@ -111,6 +111,68 @@ export const ACTIONS: PcAction[] = [
   media('voldown', 'Volume down', 'voldown', 'Volume down'),
   media('mute', 'Mute', 'mute', 'Mute pressed'),
   media('playpause', 'Play or pause', 'playpause', 'Play or pause pressed'),
+
+  // ---- The second fifty. Same three real routes, more of what a person does in a day. ----
+
+  // More of the web, opened on the big screen.
+  link('discord', 'Discord', 'https://discord.com/app', 'chats in the browser'),
+  link('spotify', 'Spotify', 'https://open.spotify.com', 'music on the PC speakers'),
+  link('twitch', 'Twitch', 'https://www.twitch.tv', 'live streams'),
+  link('prime', 'Prime Video', 'https://www.primevideo.com', 'films and series'),
+  link('disney', 'Disney+', 'https://www.disneyplus.com', 'films and series'),
+  link('steam', 'Steam store', 'https://store.steampowered.com', 'the games store'),
+  link('amazon', 'Amazon', 'https://www.amazon.com', 'shopping'),
+  link('wikipedia', 'Wikipedia', 'https://www.wikipedia.org', 'the free encyclopaedia'),
+  link('docs', 'Google Docs', 'https://docs.google.com', 'documents in the cloud'),
+  link('outlook', 'Outlook', 'https://outlook.com', 'mail and calendar'),
+
+  // More Windows keys. The PC acts at once, as if the keyboard were in your hand.
+  key('project', 'Project display', ['Win', 'P'], 'Windows', 'Win + P'),
+  key('gamebar', 'Game bar', ['Win', 'G'], 'Windows', 'Win + G'),
+  key('closewin', 'Close window', ['Alt', 'F4'], 'Windows', 'Alt + F4', 'Tap Close window again to close the window in front on the PC.'),
+  key('help', 'Help', ['F1'], 'Windows', 'F1'),
+  key('rename', 'Rename', ['F2'], 'Windows', 'F2'),
+  key('findnext', 'Find next', ['F3'], 'Windows', 'F3'),
+  key('refresh5', 'Refresh the window', ['F5'], 'Windows', 'F5'),
+  key('devtools', 'Developer tools', ['F12'], 'Windows', 'F12'),
+  key('newfolder', 'New folder', ['Ctrl', 'Shift', 'N'], 'Windows', 'Ctrl + Shift + N'),
+  key('properties', 'File properties', ['Alt', 'Enter'], 'Windows', 'Alt + Enter'),
+  key('numlock', 'Num Lock', ['NumLock'], 'Windows', 'Num Lock'),
+
+  // Moving around the browser that has the focus.
+  key('back', 'Browser back', ['Alt', 'ArrowLeft'], 'Window', 'Alt + Left'),
+  key('forward', 'Browser forward', ['Alt', 'ArrowRight'], 'Window', 'Alt + Right'),
+  key('address', 'Address bar', ['Ctrl', 'L'], 'Window', 'Ctrl + L'),
+  key('newwindow', 'New window', ['Ctrl', 'N'], 'Window', 'Ctrl + N'),
+  key('reopen', 'Reopen closed tab', ['Ctrl', 'Shift', 'T'], 'Window', 'Ctrl + Shift + T'),
+  key('private', 'Private window', ['Ctrl', 'Shift', 'N'], 'Window', 'Ctrl + Shift + N'),
+  key('downloads', 'Downloads', ['Ctrl', 'J'], 'Window', 'Ctrl + J'),
+  key('homepage', 'Browser home', ['Alt', 'Home'], 'Window', 'Alt + Home'),
+
+  // Text, and the single keys a phone keyboard does not have.
+  key('bold', 'Bold', ['Ctrl', 'B'], 'Editing', 'Ctrl + B'),
+  key('italic', 'Italic', ['Ctrl', 'I'], 'Editing', 'Ctrl + I'),
+  key('underline', 'Underline', ['Ctrl', 'U'], 'Editing', 'Ctrl + U'),
+  key('plainpaste', 'Paste as plain text', ['Ctrl', 'Shift', 'V'], 'Editing', 'Ctrl + Shift + V'),
+  key('replace', 'Replace', ['Ctrl', 'H'], 'Editing', 'Ctrl + H'),
+  key('gotoline', 'Go to line', ['Ctrl', 'G'], 'Editing', 'Ctrl + G'),
+  key('bookmark', 'Bookmark the page', ['Ctrl', 'D'], 'Editing', 'Ctrl + D'),
+  key('saveas', 'Save as', ['Ctrl', 'Shift', 'S'], 'Editing', 'Ctrl + Shift + S'),
+  key('selectword', 'Select the word', ['Ctrl', 'Shift', 'ArrowLeft'], 'Editing', 'Ctrl + Shift + Left'),
+  key('selectend', 'Select to the end', ['Ctrl', 'Shift', 'End'], 'Editing', 'Ctrl + Shift + End'),
+  key('tabkey', 'Tab', ['Tab'], 'Editing', 'Tab'),
+  key('enterkey', 'Enter', ['Enter'], 'Editing', 'Enter'),
+  key('esckey', 'Escape', ['Escape'], 'Editing', 'Escape'),
+  key('spacekey', 'Space', ['Space'], 'Editing', 'Space'),
+  key('backspacekey', 'Backspace', ['Backspace'], 'Editing', 'Backspace'),
+  key('deletekey', 'Delete key', ['Delete'], 'Editing', 'Delete'),
+  key('pageup', 'Page up', ['PageUp'], 'Editing', 'Page up'),
+  key('pagedown', 'Page down', ['PageDown'], 'Editing', 'Page down'),
+  key('homekey', 'Home', ['Home'], 'Editing', 'Home'),
+  key('endkey', 'End', ['End'], 'Editing', 'End'),
+
+  // Stop, so a video on the PC can be stopped from the phone.
+  media('stop', 'Stop', 'stop', 'Stop pressed'),
 ]
 
 export const ACTION_GROUPS: ActionGroup[] = ['Web', 'Windows', 'Window', 'Editing', 'Sound']
