@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { ConfirmSheet, Sheet } from '../components/Sheet'
 import { api, type Session, type TerminalResult } from '../lib/api'
 import { loadList, pushList } from '../lib/keep'
+import { COMMANDS, COMMAND_GROUPS } from '../lib/commands'
 
 type Line = { kind: 'in' | 'out' | 'err' | 'dim'; text: string }
 
@@ -22,6 +23,15 @@ export function TerminalView({ session }: { session: Session }) {
   // The last twenty commands stay on this phone, so a command used again is one tap away.
   const [recent, setRecent] = useState<string[]>(() => loadList(CMD_KEY, CMD_LIMIT))
   const [savedOpen, setSavedOpen] = useState(false)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const [find, setFind] = useState('')
+  const shown = useMemo(() => {
+    const q = find.trim().toLowerCase()
+    if (!q) return COMMANDS
+    return COMMANDS.filter((item) =>
+      `${item.label} ${item.hint} ${item.cmd} ${item.group}`.toLowerCase().includes(q),
+    )
+  }, [find])
   const outputRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -133,6 +143,9 @@ export function TerminalView({ session }: { session: Session }) {
       </div>
 
       <div className="btn-row">
+        <button className="btn sm" onClick={() => setLibraryOpen(true)}>
+          <Icon name="grid" /> Library
+        </button>
         <button className="btn sm" onClick={() => void run('Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 ProcessName, CPU, WorkingSet')}>
           Top processes
         </button>
@@ -156,6 +169,59 @@ export function TerminalView({ session }: { session: Session }) {
           browser terminal has no Windows console host.
         </div>
       </div>
+
+      <Sheet open={libraryOpen} title="Command library" onClose={() => setLibraryOpen(false)}>
+        <div className="sheet-body">
+          <div className="field">
+            <label htmlFor="pca-lib-find">Find a command</label>
+            <input
+              id="pca-lib-find"
+              className="input"
+              placeholder={`Search ${COMMANDS.length} commands`}
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </div>
+          {shown.length === 0 && <div className="tiny muted">No command matches “{find}”.</div>}
+          {COMMAND_GROUPS.map((group) => {
+            const items = shown.filter((item) => item.group === group)
+            if (items.length === 0) return null
+            return (
+              <div key={group} style={{ marginTop: 12 }}>
+                <div className="tiny muted" style={{ marginBottom: 6, letterSpacing: 0.4, textTransform: 'uppercase' }}>
+                  {group}
+                </div>
+                <div className="list">
+                  {items.map((item) => (
+                    <button
+                      key={item.id}
+                      className="list-row"
+                      style={{ width: '100%', background: 'transparent', border: 0, color: 'inherit', textAlign: 'left' }}
+                      onClick={() => {
+                        setCommand(item.cmd)
+                        setLibraryOpen(false)
+                      }}
+                    >
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="title" style={{ fontSize: 13.5 }}>{item.label}</div>
+                        <div className="meta">{item.hint}</div>
+                      </div>
+                      <Icon name="chevron-right" className="muted" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          <div className="tiny muted" style={{ marginTop: 12, lineHeight: 1.7 }}>
+            A tap puts the command in the box. Nothing runs until you press Run. All {COMMANDS.length} commands
+            only read from the PC: none deletes or stops anything.
+          </div>
+        </div>
+      </Sheet>
 
       <Sheet open={savedOpen} title="Saved commands" onClose={() => setSavedOpen(false)}>
         <div className="sheet-body">
