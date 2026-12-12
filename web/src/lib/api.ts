@@ -6,6 +6,43 @@ export type Session = {
 }
 
 const KEY = 'pcanywhere.session.v1'
+const LIST_KEY = 'pcanywhere.sessions.v1'
+
+/** A PC this phone has paired with, and when it was last used. */
+export type StoredPc = Session & { lastSeen: number }
+
+function readPcs(): StoredPc[] {
+  try {
+    const raw = localStorage.getItem(LIST_KEY)
+    const list = raw ? (JSON.parse(raw) as StoredPc[]) : []
+    if (!Array.isArray(list)) return []
+    return list.filter((pc) => typeof pc?.base === 'string' && typeof pc?.token === 'string')
+  } catch {
+    return []
+  }
+}
+
+function writePcs(list: StoredPc[]): void {
+  localStorage.setItem(LIST_KEY, JSON.stringify(list))
+}
+
+/** Every PC this phone knows, newest first. */
+export function loadPcs(): StoredPc[] {
+  return readPcs().sort((a, b) => b.lastSeen - a.lastSeen)
+}
+
+/** Put a paired PC in the list, or move it to the top and refresh its name. */
+export function rememberPc(session: Session): void {
+  const rest = readPcs().filter((pc) => pc.base !== session.base)
+  rest.push({ ...session, lastSeen: Date.now() })
+  writePcs(rest)
+}
+
+/** Forget one PC on this phone. If it is the PC in front, the phone goes back to pairing. */
+export function forgetPc(base: string): void {
+  writePcs(readPcs().filter((pc) => pc.base !== base))
+  if (loadSession()?.base === base) clearSession()
+}
 
 export function loadSession(): Session | null {
   try {
@@ -21,6 +58,7 @@ export function loadSession(): Session | null {
 
 export function saveSession(session: Session): void {
   localStorage.setItem(KEY, JSON.stringify(session))
+  rememberPc(session)
 }
 
 export function clearSession(): void {

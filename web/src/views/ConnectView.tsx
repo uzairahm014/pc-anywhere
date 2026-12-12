@@ -3,6 +3,7 @@ import { Icon, Logo } from '../components/Icon'
 import { AccessOff, isAccessOff } from '../components/AccessOff'
 import { Sheet } from '../components/Sheet'
 import { LiveCounter } from '../components/LiveCounter'
+import { PcList } from '../components/PcList'
 import { PcTools } from '../components/PcTools'
 import { QuickActions } from '../components/QuickActions'
 import { api, saveSession, type FileEntry, type Session, type SystemInfo } from '../lib/api'
@@ -58,6 +59,8 @@ export function ConnectView({
               </a>
             </div>
           </div>
+
+          <PcList />
 
           <LiveCounter />
 
@@ -150,6 +153,8 @@ export function ConnectView({
           </button>
         </div>
       </div>
+
+      <PcList />
 
       {!accessOff && (
         <QuickTools session={host.session} monitor={monitor} monitors={monitors} onMonitorChange={setMonitor} />

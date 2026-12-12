@@ -80,6 +80,19 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
 </div>
 
 <div class="card" style="margin-top:18px">
+  <h2>Start when Windows starts</h2>
+  <label style="display:flex;align-items:center;gap:10px;margin:2px 0 10px;font-size:14px">
+    <input type="checkbox" id="startAtBoot" style="width:18px;height:18px"/>
+    <span>Start PC ANYWHERE when you sign in to Windows</span>
+  </label>
+  <div class="mono sub" id="startKey">Reading…</div>
+  <p class="sub" style="margin:10px 0 0;line-height:1.6">
+    The switch writes one value in your own user settings. It starts the host with no window, and it
+    puts an icon in the tray next to the clock.
+  </p>
+</div>
+
+<div class="card" style="margin-top:18px">
   <h2>Paired phones</h2>
   <div id="phones"><div class="sub">Reading…</div></div>
   <p class="sub" style="margin:12px 0 0;line-height:1.6">
@@ -122,6 +135,9 @@ async function refresh(){
     ];
     $('facts').innerHTML=facts.map(([k,v])=>'<div>'+k+'</div><div>'+(v??'')+'</div>').join('');
     $('urls').innerHTML=(info.urls||[]).map(u=>'<div>'+u+'</div>').join('')||'<div>no addresses</div>';
+    const boot=await api('/api/startup');
+    $('startAtBoot').checked=boot.enabled;
+    $('startKey').textContent=boot.key+'  ·  '+boot.command;
     const dev=await api('/api/devices');
     const phones=(dev.devices||[]).filter(x=>x.id!=='local').sort((a,b)=>b.lastSeen-a.lastSeen);
     $('phones').innerHTML=phones.map(x=>'<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1"><div>'+x.name+'</div><div class="sub">'+(x.platform||'phone')+' · last seen '+new Date(x.lastSeen).toLocaleString()+'</div></div><button data-block="'+x.id+'">Block</button></div>').join('')||'<div class="sub">No phones paired yet</div>';
@@ -138,6 +154,7 @@ async function refresh(){
 }
 $('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
 $('phones').onclick=async(e)=>{const b=e.target.closest('button[data-block]');if(!b)return;if(!confirm('Block this phone? It loses access at once.'))return;await api('/api/devices/'+encodeURIComponent(b.dataset.block),{method:'DELETE'});refresh()};
+$('startAtBoot').onchange=async(e)=>{const box=e.target;box.disabled=true;try{const st=await api('/api/startup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({enabled:box.checked})});box.checked=st.enabled;$('startKey').textContent=st.key+'  ·  '+st.command}finally{box.disabled=false}};
 $('refresh').onclick=refresh;
 $('copy').onclick=async()=>{if(currentLink){await navigator.clipboard.writeText(currentLink);$('copy').textContent='Copied'}};
 $('openViewer').onclick=async()=>{const i=await api('/api/info');window.open(i.viewerUrl,'_blank')};

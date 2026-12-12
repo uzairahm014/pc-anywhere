@@ -7,6 +7,7 @@ import { ensureDir } from './util.js'
 import type { Log } from './logger.js'
 import { findFfmpeg } from './ffmpeg.js'
 import { tailscaleBinary } from './network.js'
+import { setStartup } from './startup.js'
 
 function run(file: string, args: string[], timeout = 120_000): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -113,20 +114,16 @@ export class Setup {
           : 'needs administrator. Run the installer again as administrator, or: netsh advfirewall firewall add rule name="PC ANYWHERE" dir=in action=allow protocol=TCP localport=8788,8789',
     })
 
-    // 5. Autostart at login (HKCU, no admin needed)
+    // 5. Autostart at login (HKCU, no admin needed). The same switch the panel uses, so the
+    // launcher starts the host with no window and a tray icon.
     try {
-      await run('reg', [
-        'add',
-        'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
-        '/v',
-        'PCAnywhere',
-        '/t',
-        'REG_SZ',
-        '/d',
-        `"${this.exePath}" --headless`,
-        '/f',
-      ])
-      say({ id: 'autostart', label: 'Start at login', status: 'fixed', detail: 'registered in HKCU Run' })
+      const state = await setStartup(true, this.exePath)
+      say({
+        id: 'autostart',
+        label: 'Start at login',
+        status: state.enabled ? 'fixed' : 'failed',
+        detail: state.enabled ? state.key : 'could not write the Run key',
+      })
     } catch {
       say({ id: 'autostart', label: 'Start at login', status: 'failed', detail: 'could not write the Run key' })
     }

@@ -14,6 +14,7 @@ import { dataDir, loadConfig, logPath, saveConfig, type Config } from './config.
 import { selfSigned, fromFiles, tailscaleCert, type TlsMaterial } from './certs.js'
 import { findFfmpeg } from './ffmpeg.js'
 import { reachableAddresses, tailscaleStatus } from './network.js'
+import { startTray } from './tray.js'
 import { Setup } from './setup.js'
 import { qrTerminal, pairLink } from './qr.js'
 import { installFingerprint } from './identity.js'
@@ -77,8 +78,11 @@ async function main(): Promise<void> {
   const flags = new Set(args.filter((a) => a.startsWith('--')))
   const cfg = loadConfig()
   const log = new Logger(logPath(), (process.env.PCA_LOG_LEVEL as 'info') ?? 'info').child('host')
+  // `--minimised` starts the host with no window for daily use: the start-at-login switch and the
+  // tray icon use it. The banner is skipped because nobody sees it.
+  const minimised = flags.has('--minimised')
 
-  banner(cfg.hostName)
+  if (!minimised) banner(cfg.hostName)
   void reportInstall(cfg)
 
   const exePath = isPkg ? process.execPath : path.join(packageRoot(), 'dist', 'index.js')
@@ -142,11 +146,17 @@ async function main(): Promise<void> {
     version: VERSION,
     tls: { key: tls.key, cert: tls.cert },
     ffmpeg: ffmpeg ?? 'ffmpeg',
+    installPath: exePath,
   })
 
   const ports = await host.start()
   const tsAfter = await tailscaleStatus()
   const urls = reachableAddresses({ httpsPort: ports.https || cfg.httpsPort, tailscale: tsAfter, tunnelUrl: cfg.tls.cloudflareUrl })
+
+  if (minimised) {
+    const tray = startTray(`http://127.0.0.1:${ports.http}/`)
+    log.info(tray ? 'minimised start: tray icon started' : 'minimised start: the tray icon could not start')
+  }
 
   if (!auth.pairingActive()) auth.newPairingCode()
   const pairing = auth.pairingInfo()

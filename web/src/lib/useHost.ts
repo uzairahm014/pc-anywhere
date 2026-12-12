@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, loadSession, type InfoResponse, type Session, type SystemInfo } from './api'
+import { api, loadSession, rememberPc, type InfoResponse, type Session, type SystemInfo } from './api'
 
 export type HostState = {
   session: Session | null
@@ -29,6 +29,8 @@ export function useHost(): HostState {
     try {
       const i = await api<InfoResponse>(current, '/api/info')
       setInfo(i)
+      // The PC may have been renamed since this phone paired. Keep the list of PCs correct.
+      if (i.hostName && i.hostName !== current.hostName) rememberPc({ ...current, hostName: i.hostName })
       setLatency(Math.round(performance.now() - started))
     } catch (err) {
       setError((err as Error).message)

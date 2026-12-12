@@ -25,6 +25,7 @@ import { captureScreen, type ScreenShot } from './screen.js'
 import { emptyRecycleBin, fetchToPc, pcDevices, pcFacts, printFile, searchFiles, setBrightness, speak, topProcesses, writeNote, zipFolder } from './pc.js'
 import { clamp, id, now } from './util.js'
 import { enableTailscaleServe, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
+import { setStartup, startupState } from './startup.js'
 
 export type HostOptions = {
   cfg: Config
@@ -38,6 +39,8 @@ export type HostOptions = {
   version: string
   tls: { key: string; cert: string } | null
   ffmpeg: string
+  /** The host program on disk, which the start-at-login value must point at. */
+  installPath: string
 }
 
 type Ctx = {
@@ -116,6 +119,7 @@ export class Host {
   private readonly version: string
   private readonly tls: { key: string; cert: string } | null
   private readonly ffmpeg: string
+  private readonly installPath: string
 
   private httpServer: http.Server | null = null
   private httpsServer: https.Server | null = null
@@ -150,6 +154,7 @@ export class Host {
     this.version = opts.version
     this.tls = opts.tls
     this.ffmpeg = opts.ffmpeg
+    this.installPath = opts.installPath
 
     this.stream.onVideoPacket = (packet) => {
       const payload = this.rewrite(packet, 'video')
@@ -703,6 +708,19 @@ export class Host {
       this.tailscaleAt = 0
       this.auth.audit({ event: 'net.tailscaleServe', deviceId: authed.id, detail: result.detail })
       json(res, 200, { ...result, urls: await this.addresses() })
+      return
+    }
+    if (url.pathname === '/api/startup' && method === 'GET') {
+      json(res, 200, await startupState())
+      return
+    }
+    if (url.pathname === '/api/startup' && method === 'POST') {
+      const enabled = Boolean((body as { enabled?: boolean }).enabled)
+      const state = await setStartup(enabled, this.installPath)
+      this.cfg.autoStart = state.enabled
+      saveConfig(this.cfg)
+      this.auth.audit({ event: 'host.startup', deviceId: authed.id, detail: enabled ? 'on' : 'off' })
+      json(res, 200, state)
       return
     }
     if (url.pathname === '/api/devices' && method === 'GET') {
