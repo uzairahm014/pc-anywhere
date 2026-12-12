@@ -3,7 +3,7 @@ import { api, type Session, type StreamStats } from './api'
 
 export type RemoteMode = 'webrtc' | 'compat'
 
-export type RemoteStatus = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'error'
+export type RemoteStatus = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'blocked' | 'error'
 
 export type RemoteStatsView = {
   rtt: number
@@ -152,14 +152,24 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
           setStats((prev) => ({ ...prev, rtt }))
         }
       }
-      socket.onclose = () => {
+      socket.onclose = (event) => {
+        // 4003 is the host saying this phone was blocked. Nothing to retry, and nothing may keep
+        // arriving: the picture is torn down like a normal close.
+        if (event.code === 4003) {
+          closedRef.current = true
+          teardown()
+          videoRef.current?.pause()
+          setError('Blocked by the PC')
+          setStatus('blocked')
+          return
+        }
         // A socket that a newer start has replaced must not start a reconnect.
         if (controlRef.current !== socket) return
         if (!closedRef.current) dropLinkRef.current()
         else setStatus((prev) => (prev === 'live' ? 'error' : prev))
       }
     })
-  }, [session])
+  }, [session, teardown])
 
   const startWebRtc = useCallback(async (): Promise<boolean> => {
     if (!session || !videoRef.current) return false
@@ -407,6 +417,41 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.base])
 
+  /**
+   * The level of the sound that really arrives, read from the WebRTC receiver. A headless browser
+   * has no speaker, so this is the honest measure of whether the PC is sending sound.
+   */
+  const energyRef = useRef({ total: 0, at: 0 })
+  const audioLevel = useCallback(async (): Promise<number> => {
+    const pc = pcRef.current
+    if (!pc) return 0
+    try {
+      const report = await pc.getStats()
+      let level = 0
+      let energy = 0
+      report.forEach((entry) => {
+        const stat = entry as { type?: string; kind?: string; audioLevel?: number; totalAudioEnergy?: number }
+        if (stat.type === 'inbound-rtp' && stat.kind === 'audio') {
+          const value = Number(stat.audioLevel ?? 0)
+          if (Number.isFinite(value) && value > level) level = value
+          const total = Number(stat.totalAudioEnergy ?? 0)
+          if (Number.isFinite(total) && total > energy) energy = total
+        }
+      })
+      // `audioLevel` is the last sample and can read 0 between frames. The energy sum keeps every
+      // frame, so its growth over the wait is the honest root-mean-square of what arrived.
+      const at = performance.now()
+      const previous = energyRef.current
+      energyRef.current = { total: energy, at }
+      const seconds = previous.at ? (at - previous.at) / 1000 : 0
+      const growth = energy - previous.total
+      const rms = seconds > 0 && growth > 0 ? Math.sqrt(growth / seconds) : 0
+      return Math.max(level, rms)
+    } catch {
+      return 0
+    }
+  }, [])
+
   const input = useMemo(
     () => ({
       move: (x: number, y: number) => send({ t: 'move', x, y }),
@@ -436,6 +481,7 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     start,
     stop,
     input,
+    audioLevel,
     connected: status === 'live',
     attempts: retryRef.current.attempts,
   }

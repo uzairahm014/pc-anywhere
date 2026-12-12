@@ -43,7 +43,7 @@ export function ConnectView({
               </div>
             </div>
             <p className="muted" style={{ fontSize: 13.5, margin: '0 0 16px', lineHeight: 1.6 }}>
-              Run the PC ANYWHERE host on your Windows PC. It shows a QR code and an 8-character code. Scan the
+              Run the PC ANYWHERE host on your Windows PC. It shows a QR code and a 6-digit code. Scan the
               code with the Camera app, or type the PC address and code here.
             </p>
             <button className="btn primary block" onClick={() => setPairOpen(true)}>
@@ -64,7 +64,7 @@ export function ConnectView({
           <div className="card plain">
             <h2>Why this is safe</h2>
             <div className="muted tiny" style={{ lineHeight: 1.75 }}>
-              The code expires in 10 minutes and works once. Your phone gets a device token that this PC can revoke
+              The code expires in 5 minutes and works once. Three wrong codes make the PC wait 60 seconds. Your phone gets a device token that this PC can block
               at any time. All traffic is encrypted with TLS and the video uses WebRTC SRTP. Nothing is exposed
               without a valid device token.
             </div>
@@ -763,7 +763,7 @@ export function PairSheet({ open, onClose, presetHost, presetCode }: { open: boo
           <label>Pairing code</label>
           <input
             className="input code-input"
-            placeholder="ABCD-EFGH"
+            placeholder="123456"
             value={code}
             autoCapitalize="characters"
             autoCorrect="off"

@@ -263,7 +263,8 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
     }
   }
 
-  const statusTone = remote.status === 'live' ? 'ok' : remote.status === 'error' || remote.status === 'offline' ? 'bad' : 'warn'
+  const statusTone =
+    remote.status === 'live' ? 'ok' : ['error', 'offline', 'blocked'].includes(remote.status) ? 'bad' : 'warn'
   const linkLabel =
     remote.status === 'live'
       ? 'Connected'
@@ -271,7 +272,9 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
         ? 'Reconnecting…'
         : remote.status === 'offline'
           ? 'Offline'
-          : 'Connecting…'
+          : remote.status === 'blocked'
+            ? 'Blocked'
+            : 'Connecting…'
 
   return (
     <div className="viewer" style={compact ? { paddingTop: 0 } : undefined}>
@@ -297,21 +300,25 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
           onPointerCancel={onPointerUp}
           onContextMenu={(e) => e.preventDefault()}
         />
-        {['connecting', 'error', 'offline'].includes(remote.status) && (
+        {['connecting', 'error', 'offline', 'blocked'].includes(remote.status) && (
           <div className="connecting">
             <div>
               <div className="spinner" />
               <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                {remote.status === 'offline'
-                  ? 'The PC link is offline'
-                  : remote.status === 'error'
-                    ? 'Could not start the stream'
-                    : 'Connecting to your PC'}
+                {remote.status === 'blocked'
+                  ? 'Blocked by the PC'
+                  : remote.status === 'offline'
+                    ? 'The PC link is offline'
+                    : remote.status === 'error'
+                      ? 'Could not start the stream'
+                      : 'Connecting to your PC'}
               </div>
               <div className="tiny muted" style={{ maxWidth: 300, margin: '0 auto', lineHeight: 1.5 }}>
-                {remote.error ?? 'Requesting an NVIDIA encode session and opening the encrypted media channel.'}
+                {remote.status === 'blocked'
+                  ? 'This PC removed access for this phone. Pair again with a new code from the PC.'
+                  : (remote.error ?? 'Requesting an NVIDIA encode session and opening the encrypted media channel.')}
               </div>
-              {(remote.status === 'error' || remote.status === 'offline') && (
+              {['error', 'offline'].includes(remote.status) && (
                 <div className="btn-row" style={{ justifyContent: 'center', marginTop: 16 }}>
                   <button className="btn" onClick={() => { void remote.stop(); void remote.start() }}>
                     Try again
@@ -436,7 +443,9 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
         </button>
       </div>
 
-      {!padOpen && !clipOpen && <AudioBar video={videoRef} ready={remote.status === 'live'} paused={paused} />}
+      {!padOpen && !clipOpen && (
+        <AudioBar video={videoRef} ready={remote.status === 'live'} paused={paused} probe={remote.audioLevel} />
+      )}
 
       {padOpen && <VirtualPad input={remote.input} onClose={() => setPadOpen(false)} />}
 

@@ -107,6 +107,10 @@ async function main(): Promise<void> {
 
   const auth = new Auth(cfg)
   const stream = new StreamPipeline(ffmpeg ?? 'ffmpeg', helper, log)
+  // `--tone` plays a quiet 440 Hz tone in place of the room sound, so the phone can prove that
+  // sound really arrives. It is off unless the flag is given.
+  stream.tone = flags.has('--tone')
+  if (stream.tone) log.warn('sound test mode: the audio is a quiet 440 Hz tone, not the room')
   const files = new FileService()
   const apps = new AppService(helper, log)
   const terminal = new TerminalSession(log)

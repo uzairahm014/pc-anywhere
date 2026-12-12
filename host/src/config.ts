@@ -111,7 +111,7 @@ export function defaultConfig(): Config {
     security: {
       sessionHours: 24 * 30,
       allowedOrigins: [DEFAULT_VIEWER, 'http://localhost:5173', 'http://127.0.0.1:5173'],
-      maxPairAttempts: 6,
+      maxPairAttempts: 3,
       requireConfirmation: true,
       lockOnFailedAttempts: 8,
     },

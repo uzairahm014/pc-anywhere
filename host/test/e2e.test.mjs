@@ -165,10 +165,10 @@ test('pairing rejects a wrong code and accepts the right one once', async () => 
   const qr = await request('GET', '/api/pair/qr')
   assert.equal(qr.status, 200)
   pairingCode = qr.json.code
-  assert.match(pairingCode, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  assert.match(pairingCode, /^[0-9]{6}$/)
 
   const wrong = await request('POST', '/api/pair/claim', {
-    body: { code: 'ZZZZ-ZZZZ', deviceName: 'Test iPhone', platform: 'ios' },
+    body: { code: '000000', deviceName: 'Test iPhone', platform: 'ios' },
   })
   assert.equal(wrong.status, 401)
 

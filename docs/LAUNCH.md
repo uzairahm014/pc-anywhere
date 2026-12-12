@@ -60,7 +60,7 @@ How it works:
   Duplication (ffmpeg ddagrab), encodes with NVENC H.264, and sends it over WebRTC (werift) with
   SRTP. A WebSocket + WebCodecs path is the fallback when WebRTC is blocked.
 - Input goes through a small C# helper that calls SendInput. Audio is WASAPI loopback into Opus.
-- The client is a React PWA. Pairing is a one-time 8-character code; the phone keeps a device token
+- The client is a React PWA. Pairing is a one-time six-digit code that lives for 5 minutes; the phone keeps a device token
   that the PC can revoke. Nothing is exposed without a token.
 - Off-network access uses Tailscale, so there is no port forward and no public IP.
 
@@ -137,7 +137,7 @@ TestFlight, no login.
 
 4/ Off your network it uses Tailscale. No port forward, no public IP, no relay in the video path.
 
-5/ Pairing is a one-time 8-character code. Each device gets a token the PC can revoke. There is an
+5/ Pairing is a one-time six-digit code that lives for 5 minutes. Three wrong codes stop every try for 60 seconds. Each device gets a token the PC can block. There is an
 activity log.
 
 6/ Measured: 59 fps at 2560x1440, 3840x2160 delivered to a browser peer in the end-to-end test.

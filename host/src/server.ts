@@ -121,6 +121,8 @@ export class Host {
   private httpsServer: https.Server | null = null
   private wss: WebSocketServer | null = null
   private controlClients = new Set<WebSocket>()
+  /** Which phone owns each open socket, so a block can cut that phone off at once. */
+  private clientDevice = new Map<WebSocket, string>()
   private fallbackClients = new Set<WebSocket>()
   private peers = new Set<WebRtcPeer>()
   private tailscale: TailscaleState = { installed: false, running: false, dnsName: null, ips: [], hostName: null, online: false }
@@ -708,7 +710,9 @@ export class Host {
       return
     }
     if (segments[0] === 'api' && segments[1] === 'devices' && segments[2] && method === 'DELETE') {
-      json(res, 200, { revoked: this.auth.revoke(segments[2]) })
+      const revoked = this.auth.revoke(segments[2])
+      if (revoked) this.cutDevice(segments[2])
+      json(res, 200, { revoked })
       return
     }
     if (url.pathname === '/api/devices/revoke-all' && method === 'POST') {
@@ -1045,8 +1049,29 @@ export class Host {
 
   // ---- websockets ----
 
+  /**
+   * Block one phone now, not at its next request: its sockets close with code 4003 so the phone can
+   * say "Blocked by the PC", every peer connection closes, and the encoder stops.
+   */
+  private cutDevice(deviceId: string): void {
+    for (const [socket, id] of this.clientDevice) {
+      if (id !== deviceId) continue
+      try {
+        socket.close(4003, 'blocked')
+      } catch {
+        /* already gone */
+      }
+      this.clientDevice.delete(socket)
+    }
+    for (const peer of this.peers) void peer.close()
+    this.peers.clear()
+    void this.stream.stop()
+    this.auth.audit({ event: 'device.blocked', deviceId })
+  }
+
   private attachControl(ws: WebSocket, device: Device, req: IncomingMessage): void {
     this.controlClients.add(ws)
+    this.clientDevice.set(ws, device.id)
     this.auth.touch(device, req.socket.remoteAddress ?? '')
     ws.send(JSON.stringify({ t: 'hello', host: this.cfg.hostName, stream: this.stream.stats(), device: device.name }))
 
@@ -1061,6 +1086,7 @@ export class Host {
     })
     ws.on('close', () => {
       this.controlClients.delete(ws)
+      this.clientDevice.delete(ws)
       if (this.controlClients.size === 0 && this.fallbackClients.size === 0) {
         // No viewer left: close the peer and free the encoder after a short grace period.
         setTimeout(async () => {
@@ -1162,6 +1188,8 @@ export class Host {
   }
 
   private attachTerminal(ws: WebSocket, _device: Device): void {
+    this.clientDevice.set(ws, _device.id)
+    ws.on('close', () => this.clientDevice.delete(ws))
     ws.on('message', async (raw) => {
       let msg: Record<string, unknown>
       try {
@@ -1204,6 +1232,7 @@ export class Host {
       return
     }
     this.fallbackClients.add(ws)
+    this.clientDevice.set(ws, _device.id)
     await this.startPipeline({ codec: 'h264', fps, bitrateMbps: bitrate })
     const params = await this.stream.waitForParamSets(3000)
     ws.send(
@@ -1216,6 +1245,9 @@ export class Host {
         fps: this.stream.options.fps,
       }),
     )
-    ws.on('close', () => this.fallbackClients.delete(ws))
+    ws.on('close', () => {
+      this.fallbackClients.delete(ws)
+      this.clientDevice.delete(ws)
+    })
   }
 }

@@ -16,8 +16,10 @@ export type PairResult =
   | { ok: true; device: Device; token: string }
   | { ok: false; reason: string }
 
-const PAIR_TTL_MS = 10 * 60 * 1000
-const LOCKOUT_MS = 5 * 60 * 1000
+const PAIR_TTL_MS = 5 * 60 * 1000
+const LOCKOUT_MS = 60 * 1000
+/** Three wrong codes, then the host waits a minute before it takes another try. */
+const MAX_TRIES = 3
 
 export class Auth {
   private lockedUntil = 0
@@ -27,11 +29,11 @@ export class Auth {
     private readonly cfg: Config,
     private readonly save: () => void = () => saveConfig(this.cfg),
   ) {
-    this.maxAttempts = cfg.security.maxPairAttempts
+    this.maxAttempts = Math.min(MAX_TRIES, cfg.security.maxPairAttempts || MAX_TRIES)
   }
 
   newPairingCode(): { code: string; expiresAt: number } {
-    const code = pairingCode(8)
+    const code = pairingCode()
     this.cfg.pairing = { code, expiresAt: now() + PAIR_TTL_MS, attempts: 0, createdAt: now() }
     this.save()
     return { code, expiresAt: this.cfg.pairing.expiresAt }
@@ -41,21 +43,22 @@ export class Auth {
     return Boolean(this.cfg.pairing && this.cfg.pairing.expiresAt > now())
   }
 
-  pairingInfo(): { active: boolean; expiresAt: number; code: string | null } {
+  pairingInfo(): { active: boolean; expiresAt: number; code: string | null; waitSeconds: number } {
     const active = this.pairingActive()
     return {
       active,
       expiresAt: this.cfg.pairing?.expiresAt ?? 0,
       code: active ? (this.cfg.pairing?.code ?? null) : null,
+      waitSeconds: Math.max(0, Math.ceil((this.lockedUntil - now()) / 1000)),
     }
   }
 
   /** Claims a one-time code. The token is returned once and stored only as a hash. */
   claim(input: { code: string; deviceName: string; platform: string; ip: string }): PairResult {
     if (this.lockedUntil > now()) {
-      const minutes = Math.ceil((this.lockedUntil - now()) / 60000)
-      this.audit({ event: 'pair.locked', ip: input.ip, detail: `retry in ${minutes}m` })
-      return { ok: false, reason: `Too many attempts. Try again in ${minutes} minute(s).` }
+      const seconds = Math.ceil((this.lockedUntil - now()) / 1000)
+      this.audit({ event: 'pair.locked', ip: input.ip, detail: `retry in ${seconds}s` })
+      return { ok: false, reason: `Too many wrong codes. Wait ${seconds} second(s) and try again.` }
     }
     const pairing = this.cfg.pairing
     if (!pairing || pairing.expiresAt < now()) {
@@ -66,10 +69,12 @@ export class Auth {
       this.save()
       this.audit({ event: 'pair.failed', ip: input.ip, detail: `attempt ${pairing.attempts}` })
       if (pairing.attempts >= this.maxAttempts) {
-        this.cfg.pairing = null
+        // The code stays valid: after the wait the same phone may try the same code again.
+        pairing.attempts = 0
         this.lockedUntil = now() + LOCKOUT_MS
         this.save()
-        return { ok: false, reason: 'Too many wrong codes. Create a new code on the PC.' }
+        this.audit({ event: 'pair.locked', ip: input.ip, detail: 'retry in 60s' })
+        return { ok: false, reason: 'Too many wrong codes. Wait 60 seconds and try again.' }
       }
       return { ok: false, reason: 'Wrong pairing code.' }
     }

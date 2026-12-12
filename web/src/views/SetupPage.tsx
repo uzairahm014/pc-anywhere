@@ -81,7 +81,7 @@ export function SetupPage() {
         <div className="muted tiny" style={{ lineHeight: 1.8 }}>
           <p><strong>PC offline:</strong> is the host running? Check the tray or <code>http://127.0.0.1:8788/health</code>.</p>
           <p><strong>No video:</strong> the PC needs an NVIDIA driver with NVENC. The host falls back to H.264 anyway; check Settings → Activity.</p>
-          <p><strong>Pairing fails:</strong> the code expires in 10 minutes and works once. Create a new one on the PC panel.</p>
+          <p><strong>Pairing fails:</strong> the 6-digit code expires in 5 minutes and works once. Three wrong codes make the PC wait 60 seconds. Create a new one on the PC panel.</p>
           <p><strong>Black screen with sounds:</strong> the desktop may be locked. Unlock it on the PC once.</p>
         </div>
       </div>

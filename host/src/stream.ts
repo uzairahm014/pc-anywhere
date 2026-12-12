@@ -84,6 +84,9 @@ export class StreamPipeline {
   onAccessUnit: ((buf: Buffer) => void) | null = null
   onFatal: ((message: string) => void) | null = null
 
+  /** `--tone` replaces the room sound with a quiet 440 Hz tone, for a sound check. */
+  tone = false
+
   constructor(
     private readonly ffmpeg: string,
     private readonly helper: Helper,
@@ -249,20 +252,19 @@ export class StreamPipeline {
   }
 
   private startAudio(port: number, opts: StreamOptions): void {
+    // The same Opus encoder and the same RTP path carry the tone, so a test hears what a room
+    // sound would go through. Only the source differs.
+    // `-re` makes lavfi produce the tone at real time; without it the tone floods the RTP path.
+    const source = this.tone
+      ? ['-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-af', 'volume=0.35', '-ac', '2']
+      : ['-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0']
     const ffmpeg = spawn(
       this.ffmpeg,
       [
         '-hide_banner',
         '-loglevel',
         'error',
-        '-f',
-        's16le',
-        '-ar',
-        '48000',
-        '-ac',
-        '2',
-        '-i',
-        'pipe:0',
+        ...source,
         '-c:a',
         'libopus',
         '-b:a',
@@ -283,7 +285,7 @@ export class StreamPipeline {
     ffmpeg.stderr?.setEncoding('utf8')
     ffmpeg.stderr?.on('data', (c: string) => this.log.debug('ffmpeg audio: ' + c.trim().slice(0, 200)))
 
-    const capture = this.helper.audioCapture(48000, 2)
+    const capture = this.tone ? null : this.helper.audioCapture(48000, 2)
     this.audioCapture = capture
     capture?.stdout?.on('data', (chunk: Buffer) => {
       this.audioQueue.push(chunk)
@@ -302,6 +304,9 @@ export class StreamPipeline {
     capture?.on('exit', () => {
       if (!this.stopping) this.log.warn('audio capture stopped; continuing without system audio')
     })
+
+    // The tone comes from ffmpeg itself, so no capture process and no write loop are needed.
+    if (this.tone) return
 
     const bytesPerTick = 48000 * 2 * 2 * 0.02 // 20 ms of 48 kHz stereo s16
     this.audioTimer = setInterval(() => {

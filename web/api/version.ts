@@ -14,7 +14,7 @@ const RELEASE = {
     'Desktop Duplication capture with NVENC H.264/HEVC/AV1 encoders detected automatically.',
     'WebRTC media with H.264 and an Opus audio track from WASAPI loopback.',
     'WebCodecs compatibility transport for browsers that block WebRTC.',
-    'Pairing codes expire after 10 minutes and work once.',
+    'Pairing codes are six digits, expire after 5 minutes and work once.',
   ],
 }
 

@@ -20,7 +20,7 @@ Requirements
 First run
 ---------
 1. The installer opens http://127.0.0.1:8788/ — that is the PC panel.
-2. The panel shows a QR code and an 8-character pairing code.
+2. The panel shows a QR code and a six-digit pairing code that lives for 5 minutes.
 3. Scan the QR code with the iPhone Camera app, or open the pairing page and
    type the address and the code.
 4. In Safari: Share > Add to Home Screen.

@@ -10,10 +10,12 @@ export function AudioBar({
   video,
   ready,
   paused,
+  probe,
 }: {
   video: React.RefObject<HTMLVideoElement | null>
   ready: boolean
   paused: boolean
+  probe?: () => Promise<number>
 }) {
   const [muted, setMuted] = useState(false)
   const [volume, setVolume] = useState(100)
@@ -22,6 +24,10 @@ export function AudioBar({
   const [note, setNote] = useState<string | null>(null)
   const peak = useRef(0)
   const built = useRef(false)
+  const gainRef = useRef<GainNode | null>(null)
+  // The level of the sound on the wire, from the WebRTC receiver. A phone with no speaker, or a
+  // page where the sound is not rendered, still reports the truth here.
+  const wireLevel = useRef(0)
 
   // One analyser for the life of the bar. A second one on the same element would throw.
   useEffect(() => {
@@ -35,8 +41,14 @@ export function AudioBar({
       const source = ctx.createMediaElementSource(element)
       const analyser = ctx.createAnalyser()
       analyser.fftSize = 512
+      // The analyser sits before the gain, so the bar still measures the sound while muted, and
+      // the gain is what really silences the phone.
+      const gain = ctx.createGain()
+      gain.gain.value = element.muted ? 0 : element.volume
       source.connect(analyser)
-      analyser.connect(ctx.destination)
+      analyser.connect(gain)
+      gain.connect(ctx.destination)
+      gainRef.current = gain
       const data = new Uint8Array(analyser.fftSize)
       const tick = () => {
         analyser.getByteTimeDomainData(data)
@@ -52,10 +64,11 @@ export function AudioBar({
       setNote(`This browser cannot measure the sound: ${(err as Error).message}`)
     }
     // The level redraws 8 times a second, not 60, so the bar does not work the phone hard.
-    const timer = window.setInterval(() => setLevel(peak.current), 125)
+      const timer = window.setInterval(() => setLevel(Math.max(peak.current, wireLevel.current)), 125)
     return () => {
       window.clearInterval(timer)
       cancelAnimationFrame(frame)
+      gainRef.current = null
       void ctx?.close().catch(() => undefined)
     }
   }, [ready, video])
@@ -67,19 +80,36 @@ export function AudioBar({
     setTracks(stream ? stream.getAudioTracks().length : 0)
   }, [video, ready])
 
+  useEffect(() => {
+    if (!probe) return
+    let alive = true
+    const timer = window.setInterval(() => {
+      void probe().then(
+        (value) => {
+          if (alive) wireLevel.current = value
+        },
+        () => undefined,
+      )
+    }, 250)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [probe])
+
   const applyMute = (next: boolean) => {
     setMuted(next)
     const element = video.current
     if (element) element.muted = next
+    if (gainRef.current) gainRef.current.gain.value = next ? 0 : volume / 100
   }
 
   const applyVolume = (next: number) => {
     setVolume(next)
     const element = video.current
-    if (element) {
-      element.volume = next / 100
-      if (next > 0 && element.muted) applyMute(false)
-    }
+    if (element) element.volume = next / 100
+    if (gainRef.current) gainRef.current.gain.value = muted ? 0 : next / 100
+    if (next > 0 && muted) applyMute(false)
   }
 
   const state = !ready
@@ -90,12 +120,12 @@ export function AudioBar({
         ? 'No sound track on this link'
         : muted || volume === 0
           ? 'Muted on this phone'
-          : level > 0.02
+          : level > 0.01
             ? 'Sound playing'
             : 'Silent: nothing is playing on the PC'
 
   return (
-    <div className="audio-bar glass" role="group" aria-label="Sound">
+    <div className="audio-bar glass" role="group" aria-label="Sound" data-level={level.toFixed(3)} data-tracks={tracks}>
       <button
         className={`icon-btn ${muted ? 'active' : ''}`}
         onClick={() => applyMute(!muted)}
@@ -115,7 +145,7 @@ export function AudioBar({
         aria-label="Volume"
       />
       <span className="audio-state" role="status" aria-live="polite">
-        <span className={`dot ${level > 0.02 && !muted && !paused ? 'ok live' : 'warn'}`} />
+        <span className={`dot ${level > 0.01 && !muted && !paused ? 'ok live' : 'warn'}`} />
         {note ?? state}
       </span>
     </div>

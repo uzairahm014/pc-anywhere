@@ -80,12 +80,22 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
 </div>
 
 <div class="card" style="margin-top:18px">
+  <h2>Paired phones</h2>
+  <div id="phones"><div class="sub">Reading…</div></div>
+  <p class="sub" style="margin:12px 0 0;line-height:1.6">
+    Block cuts that phone off at once: its link closes, the picture stops, and the phone shows
+    “Blocked by the PC”. The phone must pair again with a new code.
+  </p>
+</div>
+
+<div class="card" style="margin-top:18px">
   <h2>How to connect from anywhere</h2>
   <ul>
     <li>The PC must stay on and awake. Sleep stops all remote access.</li>
     <li>Tailscale is the free path off your home network. Install the Tailscale app on the iPhone once and sign in with the same account.</li>
     <li>If Tailscale HTTPS is enabled for your tailnet, the PC gets a trusted certificate and no browser warning appears.</li>
-    <li>Pairing codes are one-time and expire after 10 minutes.</li>
+    <li>Pairing codes are one-time, six digits, and expire after 5 minutes.</li>
+    <li>Three wrong codes make the PC wait 60 seconds before it takes another try.</li>
   </ul>
 </div>
 <footer>PC ANYWHERE host · all traffic is encrypted · pairing codes are single use</footer>
@@ -112,6 +122,9 @@ async function refresh(){
     ];
     $('facts').innerHTML=facts.map(([k,v])=>'<div>'+k+'</div><div>'+(v??'')+'</div>').join('');
     $('urls').innerHTML=(info.urls||[]).map(u=>'<div>'+u+'</div>').join('')||'<div>no addresses</div>';
+    const dev=await api('/api/devices');
+    const phones=(dev.devices||[]).filter(x=>x.id!=='local').sort((a,b)=>b.lastSeen-a.lastSeen);
+    $('phones').innerHTML=phones.map(x=>'<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1"><div>'+x.name+'</div><div class="sub">'+(x.platform||'phone')+' · last seen '+new Date(x.lastSeen).toLocaleString()+'</div></div><button data-block="'+x.id+'">Block</button></div>').join('')||'<div class="sub">No phones paired yet</div>';
     if(info.pairing&&info.pairing.active){
       const q=await api('/api/pair/qr');
       $('qr').src=q.dataUrl; $('code').textContent=q.code;
@@ -124,6 +137,7 @@ async function refresh(){
   }catch(e){$('stateText').textContent='host error'; $('dot').className='dot off'}
 }
 $('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
+$('phones').onclick=async(e)=>{const b=e.target.closest('button[data-block]');if(!b)return;if(!confirm('Block this phone? It loses access at once.'))return;await api('/api/devices/'+encodeURIComponent(b.dataset.block),{method:'DELETE'});refresh()};
 $('refresh').onclick=refresh;
 $('copy').onclick=async()=>{if(currentLink){await navigator.clipboard.writeText(currentLink);$('copy').textContent='Copied'}};
 $('openViewer').onclick=async()=>{const i=await api('/api/info');window.open(i.viewerUrl,'_blank')};

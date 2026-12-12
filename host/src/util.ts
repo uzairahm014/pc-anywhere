@@ -25,14 +25,9 @@ export function now(): number {
   return Date.now()
 }
 
-const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
-
-/** Pairing code: 8 characters, no look-alike letters, easy to type on a phone. */
-export function pairingCode(length = 8): string {
-  const bytes = crypto.randomBytes(length)
-  let out = ''
-  for (let i = 0; i < length; i++) out += ALPHABET[bytes[i] % ALPHABET.length]
-  return `${out.slice(0, 4)}-${out.slice(4)}`
+/** Pairing code: six digits, shown on the PC for five minutes. */
+export function pairingCode(): string {
+  return String(crypto.randomInt(100000, 1000000))
 }
 
 export function normalizeCode(input: string): string {

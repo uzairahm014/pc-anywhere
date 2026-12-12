@@ -57,7 +57,7 @@ export function PairPage() {
         Pair this <span className="grad">iPhone</span>
       </h1>
       <p className="lede">
-        One code, one use, ten minutes. After pairing, this phone keeps a device token that the PC can revoke at
+        One code, one use, five minutes. After pairing, this phone keeps a device token that the PC can block at
         any time.
       </p>
 
@@ -98,12 +98,14 @@ export function PairPage() {
               <label>Pairing code from the PC</label>
               <input
                 className="input code-input"
-                placeholder="ABCD-EFGH"
+                placeholder="123456"
                 value={code}
-                autoCapitalize="characters"
+                inputMode="numeric"
+                maxLength={6}
+                autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               />
             </div>
             <div className="field">

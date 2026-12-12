@@ -5,10 +5,14 @@ dangerous capability and constrains it accordingly.
 
 ## Identity and pairing
 
-- The host creates an **8-character one-time code** (`ABCD-EFGH`, 32-symbol alphabet, no look-alike
-  characters) valid for **10 minutes**.
-- After **6 wrong attempts** the code is destroyed; after the code is used once it is destroyed.
-  A further **5-minute lockout** follows repeated failures.
+- The host creates a **six-digit one-time code** (100000–999999) valid for **5 minutes**. It is shown
+  on the PC panel and in the host console.
+- **Three wrong codes** start a **60-second wait** on the host. The code stays valid, so after the
+  wait the same phone may try the same code again with a fresh set of three tries. A code is
+  destroyed once it is used.
+- The panel lists every paired phone with its name, platform and last seen time, and a **Block**
+  button. Block marks the token dead, closes that phone's sockets with code **4003** (the phone shows
+  "Blocked by the PC"), closes the peer connections and stops the encoder at once.
 - A successful claim returns a token of the form `<deviceId>.<32-byte secret>`. The host stores only
   `SHA-256(secret)`. Comparison uses `crypto.timingSafeEqual`.
 - Tokens never expire by default (30-day session window is configurable). Each is revocable from
@@ -71,7 +75,7 @@ recent entries.
 
 | Threat | Mitigation |
 | --- | --- |
-| Someone scans the QR code | Code is single-use and expires; the QR also carries the host URL, so a leaked screenshot within 10 minutes is the real risk |
+| Someone scans the QR code | Code is single-use and expires; the QR also carries the host URL, so a leaked screenshot within 5 minutes is the real risk. Three wrong codes stop every try for 60 seconds |
 | Token stolen from the phone | Revoke the device in Settings; the hash stops matching at once |
 | Malicious page in the same browser | Tokens live in this origin's `localStorage`; another origin cannot read them, and CORS does not send cookies |
 | Attacker on the LAN | TLS with certificate, bearer token, no anonymous endpoints except `/health` and `/api/info` |
