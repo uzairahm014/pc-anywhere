@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Icon, Logo, type IconName } from './components/Icon'
 import { Viewer } from './components/Viewer'
 import { AccessOff, isAccessOff } from './components/AccessOff'
@@ -11,6 +11,8 @@ import { AppsView } from './views/AppsView'
 import { TerminalView } from './views/TerminalView'
 import { SettingsView } from './views/SettingsView'
 import { GamingView } from './views/GamingView'
+import { AddToHomeScreen } from './components/AddToHomeScreen'
+import { OfflineShell } from './components/OfflineShell'
 import { PairPage } from './views/PairPage'
 import { DownloadPage } from './views/DownloadPage'
 import { SetupPage } from './views/SetupPage'
@@ -47,6 +49,18 @@ export default function App() {
 
 function MainApp() {
   const host = useHost()
+  // The home screen opens with no network now and then. The shell says so plainly.
+  const [online, setOnline] = useState(() => navigator.onLine !== false)
+  useEffect(() => {
+    const up = () => setOnline(true)
+    const down = () => setOnline(false)
+    window.addEventListener('online', up)
+    window.addEventListener('offline', down)
+    return () => {
+      window.removeEventListener('online', up)
+      window.removeEventListener('offline', down)
+    }
+  }, [])
   const [tab, setTab] = useState<TabId>('connect')
   const [viewer, setViewer] = useState<'desktop' | 'gaming' | null>(null)
   const [streamOptions, setStreamOptions] = useState<RemoteOptions>({
@@ -96,6 +110,9 @@ function MainApp() {
     }
   }, [host, tab])
 
+  // No hooks below this point, so the offline shell can replace the whole screen.
+  if (!online) return <OfflineShell />
+
   return (
     <div className="app">
       <header className="topbar">
@@ -133,6 +150,8 @@ function MainApp() {
           </button>
         ))}
       </nav>
+
+      <AddToHomeScreen />
 
       {viewer && host.session && (
         <Viewer

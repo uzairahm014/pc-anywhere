@@ -1,6 +1,16 @@
 /* PC ANYWHERE service worker: shell cache only. Host traffic and API calls never go through it. */
-const CACHE = 'pcanywhere-shell-v3'
-const SHELL = ['/', '/download', '/setup', '/pair', '/manifest.webmanifest', '/icon.svg']
+const CACHE = 'pcanywhere-shell-v4'
+const SHELL = [
+  '/',
+  '/download',
+  '/setup',
+  '/pair',
+  '/manifest.webmanifest',
+  '/icon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-touch-icon.png',
+]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

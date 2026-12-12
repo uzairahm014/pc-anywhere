@@ -16,7 +16,10 @@ if (canonical) canonical.href = `https://pcanywhere.vercel.app${location.pathnam
 const ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]')
 if (ogUrl) ogUrl.content = canonical?.href ?? location.href
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+// The worker holds the shell, so the home screen opens at once and says "The PC is offline" when
+// the phone has no network. localhost counts as a secure place for it, not only https.
+const securePlace = location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)
+if ('serviceWorker' in navigator && securePlace) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => undefined)
   })
