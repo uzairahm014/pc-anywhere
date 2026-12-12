@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { VirtualPad } from './VirtualPad'
 import { ClipboardSheet } from './ClipboardSheet'
+import { AudioBar } from './AudioBar'
 import { normalizePoint, useRemote, type RemoteOptions } from '../lib/remote'
 import { keepScreenOn } from '../lib/wakeLock'
 import type { Session } from '../lib/api'
@@ -12,6 +13,8 @@ type Props = {
   options: RemoteOptions
   gaming?: boolean
   onClose: () => void
+  monitors?: Array<{ index: number; width: number; height: number; primary: boolean }>
+  onMonitor?: (index: number) => void
 }
 
 type Point = { x: number; y: number }
@@ -19,7 +22,7 @@ type Point = { x: number; y: number }
 const KEYS_ROW_1 = ['Esc', 'Tab', 'Win', 'Ctrl', 'Alt', 'Shift', 'Enter', 'Backspace']
 const KEYS_ROW_2 = ['Left', 'Up', 'Down', 'Right', 'Home', 'End', 'PageUp', 'PageDown']
 
-export function Viewer({ session, options, gaming, onClose }: Props) {
+export function Viewer({ session, options, gaming, onClose, monitors = [], onMonitor }: Props) {
   const remote = useRemote(session, options)
   const [compact, setCompact] = useState(true)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
@@ -31,6 +34,7 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
   const [showStats, setShowStats] = useState(gaming)
   const [draft, setDraft] = useState('')
   const [clipOpen, setClipOpen] = useState(false)
+  const [paused, setPaused] = useState(false)
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const videoRef = remote.videoRef
@@ -58,6 +62,36 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
 
   // The phone must not sleep in the middle of a game or a copy.
   useEffect(() => keepScreenOn(), [])
+
+  // A screen switch needs a new offer, so the stream starts again with the other display.
+  const monitorRef = useRef(options.monitor)
+  useEffect(() => {
+    if (monitorRef.current === options.monitor) return
+    monitorRef.current = options.monitor
+    void (async () => {
+      await remote.stop()
+      await remote.start()
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [options.monitor])
+
+  // Out of the way, the page stops drawing the stream and asks for a fresh frame when it comes
+  // back. The sockets stay open, so the PC is not paired again and the link is not rebuilt.
+  useEffect(() => {
+    const onVisibility = () => {
+      const hidden = document.visibilityState === 'hidden'
+      const video = videoRef.current
+      setPaused(hidden)
+      if (!video) return
+      if (hidden) video.pause()
+      else {
+        remote.input.keyframe()
+        void video.play().catch(() => undefined)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [remote.input, videoRef])
 
   useEffect(() => {
     const video = videoRef.current
@@ -321,6 +355,31 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
         {linkLabel}
       </div>
 
+      {monitors.length > 0 && (
+        <div className="viewer-displays" role="group" aria-label="Displays">
+          <span className="tiny muted">
+            Screen {(options.monitor ?? 0) + 1} of {monitors.length}
+          </span>
+          {monitors.map((monitor) => (
+            <button
+              key={monitor.index}
+              className={`pill ${monitor.index === options.monitor ? 'ok' : ''}`}
+              aria-pressed={monitor.index === options.monitor}
+              onClick={() => onMonitor?.(monitor.index)}
+            >
+              {monitor.index + 1}
+              {monitor.width > 0 && <span className="muted">{monitor.width}×{monitor.height}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {paused && (
+        <div className="viewer-paused glass" role="status">
+          Paused while the page is out of sight
+        </div>
+      )}
+
       {showStats && (
         <div
           className="glass"
@@ -376,6 +435,8 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
           <Icon name="play" />
         </button>
       </div>
+
+      {!padOpen && !clipOpen && <AudioBar video={videoRef} ready={remote.status === 'live'} paused={paused} />}
 
       {padOpen && <VirtualPad input={remote.input} onClose={() => setPadOpen(false)} />}
 

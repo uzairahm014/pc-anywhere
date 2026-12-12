@@ -651,6 +651,90 @@ select.select {
   animation: slideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* The screen buttons and the sound bar of the viewer. */
+.viewer-displays {
+  position: absolute;
+  top: calc(60px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 60vw;
+}
+
+.viewer-displays .pill {
+  cursor: pointer;
+  font: inherit;
+  padding: 5px 10px;
+}
+
+.viewer-paused {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 7;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  color: #ffd699;
+  text-align: center;
+}
+
+.audio-bar {
+  position: absolute;
+  left: calc(12px + var(--safe-left));
+  right: calc(12px + var(--safe-right));
+  bottom: calc(66px + var(--safe-bottom));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 14px;
+}
+
+.audio-bar .icon-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.audio-slider {
+  flex: 1;
+  min-width: 60px;
+  accent-color: #4f8cff;
+}
+
+.audio-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #cfe0f2;
+  white-space: nowrap;
+  max-width: 52%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Seven shortcut keys in the middle of the pad, so a game does not need the keyboard bar. */
+.pad-taps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  pointer-events: auto;
+  width: 100%;
+}
+
+.pad-key.tap {
+  width: 100%;
+  height: calc(var(--pad-key) * 0.46);
+  border-radius: 9px;
+  font-size: clamp(9px, 2.2vmin, 12px);
+}
+
 /* The link state, under the top bar of the viewer. */
 .viewer-pill {
   position: absolute;

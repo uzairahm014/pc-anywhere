@@ -45,6 +45,7 @@ export type IconName =
   | 'clipboard'
   | 'spin'
   | 'volume'
+  | 'volume-off'
   | 'info'
   | 'star'
 
@@ -94,6 +95,7 @@ const PATHS: Record<IconName, string> = {
   clipboard: 'M9 4h6v3H9V4ZM7 6H5v15h14V6h-2M9 12h6M9 16h4',
   spin: 'M12 3a9 9 0 1 0 9 9',
   volume: 'M4 10v4h3l4 4V6L7 10H4Zm11-2a5 5 0 0 1 0 8m2.5-11a9 9 0 0 1 0 14',
+  'volume-off': 'M4 10v4h3l4 4V6L7 10H4Zm11 0 5 5m0-5-5 5',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5h.01M11 12h1v5h1',
 }
 

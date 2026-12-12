@@ -35,6 +35,8 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
   // The keys that are down. The pad lights them, so a finger on the stick can see the arrows it
   // holds on the PC.
   const [lit, setLit] = useState<string[]>([])
+  // A short flash on a shortcut says the press reached the page, even when the PC is busy.
+  const [flash, setFlash] = useState<string[]>([])
 
   const press = (key: string) => {
     if (held.current.has(key)) return
@@ -100,6 +102,22 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
     for (const key of next) if (!before.includes(key)) press(key)
     stickKeys.current = next
   }
+
+  const shortcut = (label: string, send: () => void) => () => {
+    send()
+    setFlash((prev) => [...prev, label])
+    window.setTimeout(() => setFlash((prev) => prev.filter((item) => item !== label)), 280)
+  }
+
+  const SHORTCUTS: Array<{ label: string; name: string; send: () => void }> = [
+    { label: 'Esc', name: 'Escape', send: () => { input.key('Esc', true); input.key('Esc', false) } },
+    { label: 'Tab', name: 'Tab', send: () => { input.key('Tab', true); input.key('Tab', false) } },
+    { label: 'A+Tab', name: 'Alt and Tab', send: () => input.combo(['Alt', 'Tab']) },
+    { label: 'C+C', name: 'Control and C', send: () => input.combo(['Ctrl', 'C']) },
+    { label: 'C+V', name: 'Control and V', send: () => input.combo(['Ctrl', 'V']) },
+    { label: '⏎', name: 'Enter', send: () => { input.key('Enter', true); input.key('Enter', false) } },
+    { label: '⊞', name: 'Windows key', send: () => input.combo(['Win']) },
+  ]
 
   const stickEnd = () => {
     stickKeys.current = []
@@ -174,6 +192,19 @@ export function VirtualPad({ input, onClose }: { input: Input; onClose: () => vo
       </div>
 
       <div className="pad-center">
+        <div className="pad-taps" role="group" aria-label="Shortcuts">
+          {SHORTCUTS.map((item) => (
+            <button
+              key={item.name}
+              className={`pad-key tap ${flash.includes(item.name) ? 'on' : ''}`}
+              aria-label={`Send ${item.name}`}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={shortcut(item.name, item.send)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
         <button className="pad-key small" onClick={onClose}>Hide pad</button>
         <div className="pad-hint">Keys and clicks go to the window in front on the PC</div>
       </div>

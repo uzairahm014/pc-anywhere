@@ -139,6 +139,8 @@ function MainApp() {
           session={host.session}
           options={viewer === 'gaming' ? { ...streamOptions, fps: Math.max(60, streamOptions.fps) } : streamOptions}
           gaming={viewer === 'gaming'}
+          monitors={host.system?.monitors ?? []}
+          onMonitor={(index) => setStreamOptions((prev) => ({ ...prev, monitor: index }))}
           onClose={() => setViewer(null)}
         />
       )}
