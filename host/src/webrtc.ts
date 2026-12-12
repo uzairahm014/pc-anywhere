@@ -25,6 +25,10 @@ export class WebRtcPeer {
   private audioSender: RTCRtpSender | null = null
   videoPayloadType = 96
   audioPayloadType: number | null = null
+  /** Packets of the phone microphone. They arrive as a second audio track. */
+  micPackets = 0
+  micBytes = 0
+  onMicPacket: ((bytes: number) => void) | null = null
   private connected = false
 
   constructor(
@@ -109,11 +113,26 @@ export class WebRtcPeer {
       if (state === 'failed' || state === 'closed') this.connected = false
     })
 
+    // The answer must list the same m-lines in the same order as the offer. A browser that sends
+    // the phone microphone offers a second audio line that it sends, so it gets a receive line.
+    const offeredAudioLines = (offerSdp.match(/^m=audio /gm) ?? []).length
     const videoTransceiver = pc.addTransceiver('video', { direction: 'sendonly' })
     this.videoSender = videoTransceiver.sender
     if (audio && opusPt) {
       const audioTransceiver = pc.addTransceiver('audio', { direction: 'sendonly' })
       this.audioSender = audioTransceiver.sender
+    }
+    if (offeredAudioLines > (audio && opusPt ? 1 : 0)) {
+      pc.addTransceiver('audio', { direction: 'recvonly' })
+      pc.onTrack.subscribe((track) => {
+        if (track.kind !== 'audio') return
+        this.log.info('phone microphone track arrived')
+        track.onReceiveRtp.subscribe((packet) => {
+          this.micPackets += 1
+          this.micBytes += packet.payload.length
+          this.onMicPacket?.(packet.payload.length)
+        })
+      })
     }
 
     await pc.setRemoteDescription({ type: 'offer', sdp: offerSdp })

@@ -15,6 +15,8 @@ export type StreamOptions = {
   monitorHeight: number
   fit: boolean
   aspect?: { w: number; h: number }
+  /** Target picture height: 720, 1080, or 0 for the screen's own size. */
+  height: number
   audio: boolean
 }
 
@@ -43,6 +45,7 @@ export const DEFAULT_OPTIONS: StreamOptions = {
   monitorWidth: 2560,
   monitorHeight: 1440,
   fit: false,
+  height: 0,
   audio: true,
 }
 
@@ -166,6 +169,7 @@ export class StreamPipeline {
       fps: opts.fps,
       bitrate: opts.bitrateMbps,
       size: `${opts.monitorWidth}x${opts.monitorHeight}`,
+      height: opts.height || 'native',
       audio: opts.audio,
     })
   }
@@ -180,6 +184,17 @@ export class StreamPipeline {
   }
 
   private videoFilter(opts: StreamOptions): string[] {
+    // A chosen height wins over the fit-to-phone box: 720p and 1080p are fixed sizes that the
+    // phone can ask for while the stream runs.
+    if (opts.height > 0) {
+      const height = Math.min(opts.monitorHeight, Math.max(360, Math.round(opts.height)))
+      // Both sizes are worked out here, so 1080p is 1080 lines and no encoder padding adds a few.
+      const aspect = opts.monitorWidth / opts.monitorHeight
+      let width = Math.round(height * aspect)
+      width -= width % 2
+      const evenHeight = height - (height % 2)
+      return ['-vf', `hwdownload,format=bgra,scale=${width}:${evenHeight},format=nv12`]
+    }
     if (!opts.fit || !opts.aspect) return []
     const aspect = opts.aspect.w / opts.aspect.h
     let width = opts.monitorWidth

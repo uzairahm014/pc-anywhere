@@ -21,6 +21,8 @@ export type StreamSettings = {
   monitor: number
   /** 'native' keeps the monitor resolution; 'fit' letterboxes to the phone aspect. */
   fit: 'native' | 'fit'
+  /** Picture height the phone asked for last: 720, 1080, or 0 for the screen's own size. */
+  height?: number
   audio: boolean
   audioDelayMs: number
 }
@@ -105,6 +107,7 @@ export function defaultConfig(): Config {
       bitrateMbps: 24,
       monitor: 0,
       fit: 'native',
+      height: 0,
       audio: true,
       audioDelayMs: 0,
     },

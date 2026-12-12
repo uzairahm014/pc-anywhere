@@ -35,6 +35,10 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
   const [draft, setDraft] = useState('')
   const [clipOpen, setClipOpen] = useState(false)
   const [paused, setPaused] = useState(false)
+  const [qualityOpen, setQualityOpen] = useState(false)
+  // What the phone asked the PC for. The host answers with what it really started.
+  const [quality, setQuality] = useState({ height: 0, fps: options.fps, bitrate: options.bitrate })
+  const [qualityNote, setQualityNote] = useState<string | null>(null)
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const videoRef = remote.videoRef
@@ -345,6 +349,13 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
           {remote.mode === 'compat' && <span className="pill">compat</span>}
         </div>
         <div className="spacer" />
+        <button
+          className={`icon-btn ${qualityOpen ? 'active' : ''}`}
+          onClick={() => setQualityOpen((q) => !q)}
+          aria-label="Quality"
+        >
+          <Icon name="sliders" />
+        </button>
         <button className="icon-btn" onClick={() => setShowStats((s) => !s)} aria-label="Stats">
           <Icon name="info" />
         </button>
@@ -387,6 +398,97 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
         </div>
       )}
 
+      {qualityOpen && (
+        <div
+          className="glass quality"
+          id="quality-panel"
+          role="group"
+          aria-label="Picture quality"
+          style={{
+            position: 'absolute',
+            top: 'calc(58px + var(--safe-top))',
+            left: 12,
+            right: 12,
+            padding: '12px 14px',
+            fontSize: 12,
+            zIndex: 7,
+            color: '#cfe0f2',
+          }}
+        >
+          <QualityRow
+            label="Resolution"
+            value={`${quality.height || 0}`}
+            options={[
+              { label: '720p', value: 720 },
+              { label: '1080p', value: 1080 },
+              { label: 'Native', value: 0 },
+            ]}
+            onPick={(height) => {
+              const next = { ...quality, height: Number(height) }
+              setQuality(next)
+              void remote.tune({ height: next.height }).then((settings) => {
+                if (settings) setQualityNote(`PC applied ${settings.height || 'native'}p at ${settings.fps} fps, ${settings.bitrateMbps} Mbps`)
+              })
+            }}
+          />
+          <QualityRow
+            label="Frame rate"
+            value={`${quality.fps}`}
+            options={[
+              { label: '30', value: 30 },
+              { label: '60', value: 60 },
+            ]}
+            onPick={(fps) => {
+              const next = { ...quality, fps: Number(fps) }
+              setQuality(next)
+              void remote.tune({ fps: next.fps }).then((settings) => {
+                if (settings) setQualityNote(`PC applied ${settings.height || 'native'}p at ${settings.fps} fps, ${settings.bitrateMbps} Mbps`)
+              })
+            }}
+          />
+          <QualityRow
+            label="Bitrate"
+            value={`${quality.bitrate}`}
+            options={[
+              { label: '2 Mbps', value: 2 },
+              { label: '6 Mbps', value: 6 },
+              { label: '12 Mbps', value: 12 },
+            ]}
+            onPick={(bitrate) => {
+              const next = { ...quality, bitrate: Number(bitrate) }
+              setQuality(next)
+              void remote.tune({ bitrateMbps: next.bitrate }).then((settings) => {
+                if (settings) setQualityNote(`PC applied ${settings.height || 'native'}p at ${settings.fps} fps, ${settings.bitrateMbps} Mbps`)
+              })
+            }}
+          />
+          <div
+            className="quality-live"
+            style={{ marginTop: 10, fontWeight: 650 }}
+            data-rtt={remote.stats.rtt}
+            data-fps={remote.stats.fps}
+            data-bitrate={remote.stats.host?.bitrateMbps ?? quality.bitrate}
+            data-height={remote.stats.height}
+          >
+            {remote.stats.rtt || '—'} ms · {remote.stats.fps || quality.fps} fps ·{' '}
+            {remote.stats.host?.bitrateMbps ?? quality.bitrate} Mbps
+          </div>
+          <div className="tiny muted" style={{ marginTop: 4 }}>
+            {qualityNote ?? 'The picture size, rate and bitrate change without closing the link.'}
+          </div>
+        </div>
+      )}
+
+      {remote.micOn && (
+        <div className="glass mic-chip" role="status" style={{ position: 'absolute', right: 12, bottom: 150, padding: '8px 12px', zIndex: 7, fontSize: 12 }}>
+          <span className={`dot ${remote.micMuted ? 'warn' : 'bad live'}`} />{' '}
+          {remote.micMuted ? 'Mic muted' : 'Mic on'}
+          <button className="pill" style={{ marginLeft: 10 }} onClick={() => remote.setMicMuted(!remote.micMuted)}>
+            {remote.micMuted ? 'Unmute' : 'Mute'}
+          </button>
+        </div>
+      )}
+
       {showStats && (
         <div
           className="glass"
@@ -425,6 +527,17 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
         </button>
         <button className="icon-btn" onClick={() => void pasteToPc()} aria-label="Paste">
           <Icon name="clipboard" />
+        </button>
+        <button
+          className={`icon-btn ${remote.micOn ? 'active' : ''}`}
+          onClick={() => {
+            if (remote.micOn) void remote.stopMic()
+            else void remote.startMic()
+          }}
+          aria-label="Push to talk"
+          aria-pressed={remote.micOn}
+        >
+          <Icon name="mic" />
         </button>
         <button className={`icon-btn ${clipOpen ? 'active' : ''}`} onClick={() => setClipOpen(true)} aria-label="Clipboard">
           <Icon name="copy" />
@@ -495,6 +608,40 @@ export function Viewer({ session, options, gaming, onClose, monitors = [], onMon
           />
         </div>
       )}
+    </div>
+  )
+}
+
+/** One line of the quality panel: a label and three or so choices. */
+function QualityRow({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label: string
+  value: string
+  options: Array<{ label: string; value: number }>
+  onPick: (value: number) => void
+}) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+      <span className="muted" style={{ width: 78, flex: '0 0 auto' }}>
+        {label}
+      </span>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            className={`pill ${value === String(option.value) ? 'ok' : ''}`}
+            onClick={() => onPick(option.value)}
+            data-quality={`${label}:${option.value}`}
+            aria-pressed={value === String(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

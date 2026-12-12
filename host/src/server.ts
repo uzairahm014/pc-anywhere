@@ -133,6 +133,8 @@ export class Host {
   private tailscaleAt = 0
   private serveEnabled = false
   private lastBitrateChange = 0
+  /** After the phone picks a bitrate, the automatic change stays out of the way for five minutes. */
+  private bitrateChosenAt = 0
   // One capture at a time for each display: two phones, or a slow PC, must never pile up
   // ffmpeg processes. Each display has its own entry, so a tap for another display never
   // gets the first display's picture.
@@ -140,6 +142,13 @@ export class Host {
   private rttSamples: number[] = []
   private dropSamples: number[] = []
   startedAt = now()
+  private micPackets = 0
+  private micBytes = 0
+  /** Per kind, the last RTP sequence number and timestamp the phone got, to keep them continuous. */
+  private rtpClock = {
+    video: { started: false, sourceSequence: 0, sourceTime: 0, lastSequence: 0, lastTime: 0, sequenceOffset: 0, timeOffset: 0 },
+    audio: { started: false, sourceSequence: 0, sourceTime: 0, lastSequence: 0, lastTime: 0, sequenceOffset: 0, timeOffset: 0 },
+  }
   private stopCallback: (() => Promise<void>) | null = null
 
   constructor(opts: HostOptions) {
@@ -179,11 +188,37 @@ export class Host {
     const ssrc = kind === 'video' ? peer.videoSsrc : 0
     // Build the RTP header ourselves so ssrc and payload type match the negotiated answer.
     const pt = kind === 'video' ? peer.videoPayloadType : (peer.audioPayloadType ?? 111)
+
+    // A restarted encoder begins a new RTP clock. A browser that sees the sequence number or the
+    // timestamp jump treats the new packets as old ones and the picture stalls, so every new clock
+    // is moved to continue from the last packet the phone already has.
+    const clock = this.rtpClock[kind]
+    const sourceSequence = packet.sequenceNumber & 0xffff
+    const sourceTime = packet.timestamp >>> 0
+    if (!clock.started) {
+      clock.started = true
+    } else {
+      const forward = (sourceSequence - clock.sourceSequence) & 0xffff
+      // A signed difference, so a timestamp that goes backwards reads as negative.
+      const timeDelta = (sourceTime - clock.sourceTime) | 0
+      const jumped = forward === 0 || forward > 1000 || timeDelta < 0 || timeDelta > (kind === 'video' ? 180_000 : 96_000)
+      if (jumped) {
+        clock.sequenceOffset = (clock.lastSequence + 1 - sourceSequence) & 0xffff
+        clock.timeOffset = (clock.lastTime + (kind === 'video' ? 3000 : 960) - sourceTime) >>> 0
+      }
+    }
+    clock.sourceSequence = sourceSequence
+    clock.sourceTime = sourceTime
+    const sequence = (sourceSequence + clock.sequenceOffset) & 0xffff
+    const stamp = (sourceTime + clock.timeOffset) >>> 0
+    clock.lastSequence = sequence
+    clock.lastTime = stamp
+
     const header = Buffer.alloc(12)
     header[0] = 0x80
     header[1] = (packet.marker ? 0x80 : 0) | (pt & 0x7f)
-    header.writeUInt16BE(packet.sequenceNumber & 0xffff, 2)
-    header.writeUInt32BE(packet.timestamp >>> 0, 4)
+    header.writeUInt16BE(sequence, 2)
+    header.writeUInt32BE(stamp, 4)
     header.writeUInt32BE((ssrc ?? packet.ssrc) >>> 0, 8)
     return Buffer.concat([header, packet.payload])
   }
@@ -381,6 +416,8 @@ export class Host {
         pairing: { active: this.auth.pairingActive(), expiresAt: this.cfg.pairing?.expiresAt ?? 0 },
         streamRunning: this.stream.running,
         stream: this.stream.stats(),
+        // The phone microphone: what really arrived on the host, not what the phone says it sent.
+        mic: { packets: this.micPackets, bytes: this.micBytes },
         urls: urls.map((u) => u.url),
         tls: { mode: this.cfg.tls.mode, trusted: urls.some((u) => u.trusted), serve: this.serveEnabled },
         local: isLocal,
@@ -776,6 +813,11 @@ export class Host {
       })
       const params = await this.stream.waitForParamSets(3000)
       const peer = new WebRtcPeer(this.log, this.iceServers())
+      // The phone microphone comes back on the same peer connection and is counted here.
+      peer.onMicPacket = (size) => {
+        this.micPackets += 1
+        this.micBytes += size
+      }
       const answer = await peer.answer(payload.sdp, params, this.cfg.stream.audio)
       this.peers.add(peer)
       json(res, 200, { sdp: answer.sdp, videoPayloadType: answer.videoPayloadType, settings: this.stream.options, stats: this.stream.stats() })
@@ -786,6 +828,25 @@ export class Host {
       this.peers.clear()
       await this.stream.stop()
       json(res, 200, { ok: true })
+      return
+    }
+    if (url.pathname === '/api/stream/tune' && method === 'POST') {
+      // A quality change from the phone: the encoder starts again with the new size, rate and
+      // bitrate, and the peer connection stays open, so the picture comes back by itself.
+      const payload = body as { height?: number; fps?: number; bitrateMbps?: number }
+      // A chosen bitrate must stay, or the automatic change would undo it seconds later.
+      if (payload.bitrateMbps !== undefined) this.bitrateChosenAt = now()
+      await this.startPipeline({
+        height: payload.height === undefined ? undefined : clamp(Number(payload.height), 0, 4320),
+        fps: payload.fps,
+        bitrateMbps: payload.bitrateMbps,
+      })
+      this.log.info('quality change applied', {
+        height: this.stream.options.height || 'native',
+        fps: this.stream.options.fps,
+        bitrateMbps: this.stream.options.bitrateMbps,
+      })
+      json(res, 200, { settings: this.stream.options, stats: this.stream.stats() })
       return
     }
     if (url.pathname === '/api/stream/restart' && method === 'POST') {
@@ -1002,6 +1063,7 @@ export class Host {
       monitorWidth: monitor?.width ?? 2560,
       monitorHeight: monitor?.height ?? 1440,
       fit: patch.fit ?? this.cfg.stream.fit === 'fit',
+      height: patch.height ?? this.cfg.stream.height ?? 0,
       audio: patch.audio ?? this.cfg.stream.audio,
       aspect: { w: 2778, h: 1284 },
     }
@@ -1012,6 +1074,7 @@ export class Host {
         this.stream.options.bitrateMbps === options.bitrateMbps &&
         this.stream.options.monitor === options.monitor &&
         this.stream.options.fit === options.fit &&
+        this.stream.options.height === options.height &&
         this.stream.options.audio === options.audio
       if (same) return
     }
@@ -1020,6 +1083,7 @@ export class Host {
     this.cfg.stream.fps = this.stream.options.fps
     this.cfg.stream.bitrateMbps = this.stream.options.bitrateMbps
     this.cfg.stream.monitor = this.stream.options.monitor
+    this.cfg.stream.height = this.stream.options.height
     this.cfg.stream.audio = this.stream.options.audio
     saveConfig(this.cfg)
   }
@@ -1189,6 +1253,7 @@ export class Host {
 
   /** Coarse but honest adaptive bitrate: step down on loss, step up when clean. */
   private async adaptBitrate(): Promise<void> {
+    if (now() - this.bitrateChosenAt < 5 * 60_000) return
     if (now() - this.lastBitrateChange < 6000) return
     if (this.dropSamples.length < 4) return
     const avgDrop = this.dropSamples.reduce((a, b) => a + b, 0) / this.dropSamples.length

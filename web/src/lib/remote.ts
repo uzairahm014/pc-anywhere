@@ -52,10 +52,18 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     rtt: 0, fps: 0, dropped: 0, bitrate: 0, width: 0, height: 0, mode: null, host: null,
   })
   const [clipboard, setClipboard] = useState<string>('')
+  // Your voice to the PC. The phone microphone goes back on the same WebRTC link.
+  const [micOn, setMicOn] = useState(false)
+  const [micMuted, setMicMutedState] = useState(false)
+  const [micError, setMicError] = useState<string | null>(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
+  const micSenderRef = useRef<RTCRtpSender | null>(null)
+  const micTrackRef = useRef<MediaStreamTrack | null>(null)
+  /** The quality the phone asked for last. 0 means the app's own setting. */
+  const tuneRef = useRef({ height: 0, fps: 0, bitrate: 0 })
   const controlRef = useRef<WebSocket | null>(null)
   const mediaRef = useRef<WebSocket | null>(null)
   const decoderRef = useRef<VideoDecoder | null>(null)
@@ -94,6 +102,9 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     } catch {
       /* the codec was already closed */
     }
+    micTrackRef.current?.stop()
+    micTrackRef.current = null
+    micSenderRef.current = null
     if (pcRef.current) {
       pcRef.current.getSenders().forEach((s) => s.track?.stop())
       pcRef.current.close()
@@ -180,6 +191,10 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     pcRef.current = pc
     pc.addTransceiver('video', { direction: 'recvonly' })
     pc.addTransceiver('audio', { direction: 'recvonly' })
+    // The phone microphone line. It carries nothing until Talk is pressed, so a paired phone is
+    // never listening by itself.
+    const micLine = pc.addTransceiver('audio', { direction: 'sendonly' })
+    micSenderRef.current = micLine.sender
 
     const remote = new MediaStream()
     pc.ontrack = (event) => {
@@ -226,10 +241,11 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
       body: JSON.stringify({
         sdp: pc.localDescription?.sdp,
         codec: 'h264',
-        fps: optionsRef.current.fps,
-        bitrate: optionsRef.current.bitrate,
+        fps: tuneRef.current.fps || optionsRef.current.fps,
+        bitrate: tuneRef.current.bitrate || optionsRef.current.bitrate,
         monitor: optionsRef.current.monitor,
         fit: optionsRef.current.fit,
+        height: tuneRef.current.height,
         audio: optionsRef.current.audio,
       }),
     })
@@ -452,6 +468,74 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     }
   }, [])
 
+  /** Your voice: the phone microphone goes to the PC on the same WebRTC link. */
+  const startMic = useCallback(async (): Promise<boolean> => {
+    if (micTrackRef.current) {
+      micTrackRef.current.enabled = true
+      setMicOn(true)
+      return true
+    }
+    const sender = micSenderRef.current
+    if (!sender) {
+      setMicError('The link is not ready yet.')
+      return false
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
+      const track = stream.getAudioTracks()[0]
+      if (!track) throw new Error('the phone gave no microphone track')
+      await sender.replaceTrack(track)
+      track.enabled = !micMuted
+      micTrackRef.current = track
+      setMicError(null)
+      setMicOn(true)
+      return true
+    } catch (err) {
+      setMicError(`Microphone refused: ${(err as Error).message}`)
+      setMicOn(false)
+      return false
+    }
+  }, [micMuted])
+
+  const stopMic = useCallback(async () => {
+    const track = micTrackRef.current
+    micTrackRef.current = null
+    setMicOn(false)
+    await micSenderRef.current?.replaceTrack(null).catch(() => undefined)
+    track?.stop()
+  }, [])
+
+  const setMicMuted = useCallback(
+    (muted: boolean) => {
+      setMicMutedState(muted)
+      if (micTrackRef.current) micTrackRef.current.enabled = !muted
+    },
+    [],
+  )
+
+  /**
+   * A quality change. The host starts the encoder again with the new size, rate and bitrate, and
+   * the peer connection stays open, so the picture comes back without a page reload.
+   */
+  const tune = useCallback(
+    async (patch: { height?: number; fps?: number; bitrateMbps?: number }) => {
+      if (!session) return null
+      if (patch.height !== undefined) tuneRef.current.height = patch.height
+      if (patch.fps !== undefined) tuneRef.current.fps = patch.fps
+      if (patch.bitrateMbps !== undefined) tuneRef.current.bitrate = patch.bitrateMbps
+      const result = await api<{ settings: { height?: number; fps: number; bitrateMbps: number }; stats: StreamStats }>(
+        session,
+        '/api/stream/tune',
+        { method: 'POST', body: JSON.stringify(patch) },
+      )
+      setStats((prev) => ({ ...prev, host: result.stats }))
+      return result.settings
+    },
+    [session],
+  )
+
   const input = useMemo(
     () => ({
       move: (x: number, y: number) => send({ t: 'move', x, y }),
@@ -482,6 +566,13 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     stop,
     input,
     audioLevel,
+    micOn,
+    micMuted,
+    micError,
+    startMic,
+    stopMic,
+    setMicMuted,
+    tune,
     connected: status === 'live',
     attempts: retryRef.current.attempts,
   }
