@@ -26,6 +26,7 @@ import { emptyRecycleBin, fetchToPc, pcDevices, pcFacts, printFile, searchFiles,
 import { clamp, id, now } from './util.js'
 import { enableTailscaleServe, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
 import { setStartup, startupState } from './startup.js'
+import { addFirewallRule, runChecks } from './checks.js'
 
 export type HostOptions = {
   cfg: Config
@@ -745,6 +746,18 @@ export class Host {
       this.tailscaleAt = 0
       this.auth.audit({ event: 'net.tailscaleServe', deviceId: authed.id, detail: result.detail })
       json(res, 200, { ...result, urls: await this.addresses() })
+      return
+    }
+    if (url.pathname === '/api/setup/check' && method === 'POST') {
+      const report = await runChecks(this.cfg)
+      this.auth.audit({ event: 'setup.check', deviceId: authed.id, detail: `${report.passed} of ${report.total} passed` })
+      json(res, 200, report)
+      return
+    }
+    if (url.pathname === '/api/setup/firewall' && method === 'POST') {
+      const result = await addFirewallRule(this.cfg)
+      this.auth.audit({ event: 'setup.firewall', deviceId: authed.id, detail: result.ok ? 'rule added' : 'rule was not added' })
+      json(res, 200, result)
       return
     }
     if (url.pathname === '/api/startup' && method === 'GET') {

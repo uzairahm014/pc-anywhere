@@ -79,6 +79,15 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
   </div>
 </div>
 
+<div class="card" style="margin-top:18px" id="setup-card">
+  <h2>First-run check</h2>
+  <div id="setup"><div class="sub">Press the button. Each line says pass or fail, and how to fix it.</div></div>
+  <div class="row">
+    <button class="primary" id="runCheck">Check this PC</button>
+  </div>
+  <div class="sub" id="setupNote" style="margin-top:10px"></div>
+</div>
+
 <div class="card" style="margin-top:18px">
   <h2>Start when Windows starts</h2>
   <label style="display:flex;align-items:center;gap:10px;margin:2px 0 10px;font-size:14px">
@@ -117,6 +126,15 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
 const $=(id)=>document.getElementById(id);
 const fmt=(n)=>n>=1024*1024*1024?(n/1073741824).toFixed(1)+' GB':n>=1024*1024?(n/1048576).toFixed(0)+' MB':n+' B';
 let currentLink='';
+let pairExpiresAt=0;
+let pairBusy=false;
+setInterval(()=>{
+  if(!pairExpiresAt)return;
+  const left=Math.max(0,Math.round((pairExpiresAt-Date.now())/1000));
+  $('expiry').textContent=left>0
+    ? 'Code ends in '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · a new code and QR are made when it ends'
+    : 'Code ended. Making a new one…';
+},1000);
 async function api(path,opts){const r=await fetch(path,{cache:'no-store',...opts});if(!r.ok)throw new Error(await r.text());return r.headers.get('content-type')?.includes('json')?r.json():r.text()}
 async function refresh(){
   try{
@@ -143,17 +161,44 @@ async function refresh(){
     $('phones').innerHTML=phones.map(x=>'<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1"><div>'+x.name+'</div><div class="sub">'+(x.platform||'phone')+' · last seen '+new Date(x.lastSeen).toLocaleString()+'</div></div><button data-block="'+x.id+'">Block</button></div>').join('')||'<div class="sub">No phones paired yet</div>';
     if(info.pairing&&info.pairing.active){
       const q=await api('/api/pair/qr');
-      $('qr').src=q.dataUrl; $('code').textContent=q.code;
-      $('expiry').textContent='Expires '+new Date(q.expiresAt).toLocaleTimeString();
+      // The QR holds the link and the live code. A new code means a new picture.
+      if($('qr').getAttribute('src')!==q.dataUrl) $('qr').src=q.dataUrl;
+      $('code').textContent=q.code;
+      pairExpiresAt=q.expiresAt;
       currentLink=q.link;
-    } else {
-      $('qr').removeAttribute('src'); $('code').textContent='------';
-      $('expiry').textContent='Create a code to begin'; currentLink='';
+    } else if(!pairBusy){
+      // No live code: make one, so the QR on screen always holds a code that works.
+      pairBusy=true;
+      await api('/api/pair/new',{method:'POST'}).catch(()=>undefined);
+      pairBusy=false;
+      pairExpiresAt=0;
+      setTimeout(refresh,50);
+      return;
     }
   }catch(e){$('stateText').textContent='host error'; $('dot').className='dot off'}
 }
 $('newPair').onclick=async()=>{await api('/api/pair/new',{method:'POST'});refresh()};
 $('phones').onclick=async(e)=>{const b=e.target.closest('button[data-block]');if(!b)return;if(!confirm('Block this phone? It loses access at once.'))return;await api('/api/devices/'+encodeURIComponent(b.dataset.block),{method:'DELETE'});refresh()};
+$('runCheck').onclick=async()=>{
+  $('setup').innerHTML='<div class="sub">Checking…</div>';
+  $('setupNote').textContent='';
+  try{
+    const report=await api('/api/setup/check',{method:'POST'});
+    $('setup').innerHTML=report.checks.map(c=>'<div style="display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)"><div style="flex:0 0 52px;font-weight:700;color:'+(c.status==='pass'?'var(--ok)':'#ff6b6b')+'">'+(c.status==='pass'?'PASS':'FAIL')+'</div><div style="flex:1"><div>'+c.label+'</div><div class="sub">'+c.detail+'</div>'+((c.fix)?'<div class="mono sub" style="margin-top:7px">'+c.fix.label+(c.fix.needsAdmin?' (needs administrator)':'')+'<br>'+c.fix.command+'</div>':'')+'</div>'+((c.fix&&c.id==='firewall')?'<button data-firewall style="align-self:center">Add the rule</button>':'')+'</div>').join('');
+    $('setupNote').textContent=report.passed+' of '+report.total+' checks passed.';
+  }catch(e){$('setupNote').textContent='The check could not run: '+e.message}
+};
+$('setup').onclick=async(e)=>{
+  const button=e.target.closest('button[data-firewall]');
+  if(!button)return;
+  button.disabled=true; button.textContent='Adding…';
+  try{
+    const result=await api('/api/setup/firewall',{method:'POST'});
+    $('setupNote').textContent=result.ok?'Rule added: '+result.command:(result.needsAdmin?'Windows needs administrator rights. Run this in a Command Prompt started as administrator: '+result.command:'netsh said: '+result.output);
+    button.disabled=false; button.textContent=result.ok?'Added':'Add the rule';
+    if(result.ok) $('runCheck').click();
+  }catch(err){button.disabled=false;button.textContent='Add the rule';$('setupNote').textContent='The rule was not added: '+err.message}
+};
 $('startAtBoot').onchange=async(e)=>{const box=e.target;box.disabled=true;try{const st=await api('/api/startup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({enabled:box.checked})});box.checked=st.enabled;$('startKey').textContent=st.key+'  ·  '+st.command}finally{box.disabled=false}};
 $('refresh').onclick=refresh;
 $('copy').onclick=async()=>{if(currentLink){await navigator.clipboard.writeText(currentLink);$('copy').textContent='Copied'}};
