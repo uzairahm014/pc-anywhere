@@ -236,6 +236,9 @@ function QuickTools({
   const [openNote, setOpenNote] = useState<string | null>(null)
   const [sendNote, setSendNote] = useState<string | null>(null)
   const [sendBusy, setSendBusy] = useState(false)
+  const [sendPercent, setSendPercent] = useState<number | null>(null)
+  const [sendText, setSendText] = useState<string | null>(null)
+  const [sendDone, setSendDone] = useState<string | null>(null)
   const [live, setLive] = useState(false)
   const [livePaused, setLivePaused] = useState(false)
   const [rightClick, setRightClick] = useState(false)
@@ -406,30 +409,62 @@ function QuickTools({
     }
   }
 
+  const sendOne = (file: File) =>
+    new Promise<{ folder: string; bytes: number }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', `${session.base}/api/send?name=${encodeURIComponent(file.name)}`)
+      xhr.setRequestHeader('authorization', `Bearer ${session.token}`)
+      xhr.setRequestHeader('content-type', 'application/octet-stream')
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) setSendPercent(Math.round((event.loaded / event.total) * 100))
+      }
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText) as { folder: string; bytes: number })
+          } catch {
+            reject(new Error(`The PC answered with text this app cannot read (${file.name})`))
+          }
+          return
+        }
+        reject(new Error(`The PC refused ${file.name} (${xhr.status})`))
+      }
+      xhr.onerror = () => reject(new Error(`The link to the PC dropped while sending ${file.name}`))
+      xhr.send(file)
+    })
+
+  // One file at a time, each under 50 MB. A bigger file is refused here, before the link is used.
+  const CAP = 50 * 1024 * 1024
+
   const sendFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return
-    setSendBusy(true)
+    const list = Array.from(files)
+    const fits = list.filter((file) => file.size <= CAP)
+    const tooBig = list.filter((file) => file.size > CAP)
     setSendNote(null)
-    let done = 0
+    setSendDone(null)
+    setSendPercent(null)
+    if (fits.length === 0) {
+      setSendNote(`${tooBig[0].name} is ${bytes(tooBig[0].size)}. The cap is 50 MB, so it stayed on this phone.`)
+      if (fileInput.current) fileInput.current.value = ''
+      return
+    }
+    setSendBusy(true)
     try {
-      for (const file of Array.from(files)) {
-        setSendNote(`Sending ${file.name} · ${done + 1} of ${files.length}`)
-        const response = await fetch(`${session.base}/api/send?name=${encodeURIComponent(file.name)}`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${session.token}`, 'content-type': 'application/octet-stream' },
-          body: file,
-        })
-        if (!response.ok) throw new Error(`The PC refused ${file.name} (${response.status})`)
-        const result = (await response.json()) as { folder: string; bytes: number }
-        if (done + 1 === files.length) {
-          setSendNote(`${files.length === 1 ? file.name : `${files.length} files`} on the PC in ${result.folder}`)
-        }
-        done += 1
+      for (const file of fits) {
+        setSendText(`Sending ${file.name} (${bytes(file.size)})`)
+        setSendPercent(0)
+        const result = await sendOne(file)
+        setSendDone(`${file.name} is on the PC in ${result.folder}`)
+      }
+      if (tooBig.length) {
+        setSendNote(`${tooBig[0].name} is over the 50 MB cap, so it stayed on this phone.`)
       }
     } catch (err) {
       setSendNote((err as Error).message)
     } finally {
       setSendBusy(false)
+      setSendPercent(null)
       if (fileInput.current) fileInput.current.value = ''
     }
   }
@@ -594,13 +629,20 @@ function QuickTools({
         <h2>Send from this iPhone</h2>
         <div className="muted tiny" style={{ lineHeight: 1.7 }}>
           Pick photos or files. They go to Downloads → PC ANYWHERE on the PC. A photo from the iPhone arrives as a
-          JPEG.
+          JPEG. Each file can be up to 50 MB.
         </div>
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => void sendFiles(e.target.files)} />
         <button className="btn sm block" style={{ marginTop: 10 }} onClick={() => fileInput.current?.click()} disabled={sendBusy}>
           <Icon name="upload" /> {sendBusy ? 'Sending…' : 'Choose photos or files'}
         </button>
+        {sendBusy && sendPercent !== null && (
+          <div style={{ marginTop: 10 }}>
+            <div className="tiny muted">{sendText} · {sendPercent}%</div>
+            <div className="progress"><span style={{ width: `${sendPercent}%` }} /></div>
+          </div>
+        )}
         {sendNote && <div className="tiny muted" style={{ marginTop: 8 }}>{sendNote}</div>}
+        {sendDone && <div className="tiny" style={{ marginTop: 8, color: '#9df0cd' }}>{sendDone}</div>}
       </div>
 
       <div className="card">

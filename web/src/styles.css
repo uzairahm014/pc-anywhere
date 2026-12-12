@@ -651,6 +651,22 @@ select.select {
   animation: slideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* The link state, under the top bar of the viewer. */
+.viewer-pill {
+  position: absolute;
+  top: calc(60px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
+  z-index: 7;
+  font-size: 11.5px;
+}
+
+.sheet textarea.input {
+  width: 100%;
+  resize: none;
+  line-height: 1.5;
+  font-family: inherit;
+}
+
 .sheet-handle {
   width: 42px;
   height: 4px;

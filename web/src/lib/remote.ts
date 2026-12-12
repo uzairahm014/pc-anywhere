@@ -3,7 +3,7 @@ import { api, type Session, type StreamStats } from './api'
 
 export type RemoteMode = 'webrtc' | 'compat'
 
-export type RemoteStatus = 'idle' | 'connecting' | 'live' | 'error'
+export type RemoteStatus = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'error'
 
 export type RemoteStatsView = {
   rtt: number
@@ -64,36 +64,59 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
   const dropRef = useRef({ total: 0 })
   const rttRef = useRef(0)
   const startedRef = useRef(false)
+  // A dropped link comes back by itself. The wait doubles from 1 s to a cap of 10 s, and after six
+  // tries the viewer says Offline and waits for the user.
+  const closedRef = useRef(false)
+  const retryRef = useRef({ attempts: 0, timer: 0 })
+  const dropLinkRef = useRef<() => void>(() => {})
 
   const send = useCallback((message: Record<string, unknown>) => {
     const socket = controlRef.current
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
   }, [])
 
-  const stop = useCallback(async () => {
-    startedRef.current = false
+  const teardown = useCallback(() => {
     if (statsTimer.current) {
       window.clearInterval(statsTimer.current)
       statsTimer.current = null
     }
-    controlRef.current?.close()
+    // Clear the refs first, so the close handlers see a stale socket and do not start a reconnect.
+    const control = controlRef.current
     controlRef.current = null
-    mediaRef.current?.close()
+    control?.close()
+    const media = mediaRef.current
     mediaRef.current = null
-    decoderRef.current?.close()
+    media?.close()
+    const decoder = decoderRef.current
     decoderRef.current = null
+    try {
+      decoder?.close()
+    } catch {
+      /* the codec was already closed */
+    }
     if (pcRef.current) {
       pcRef.current.getSenders().forEach((s) => s.track?.stop())
       pcRef.current.close()
       pcRef.current = null
     }
     if (videoRef.current) videoRef.current.srcObject = null
+  }, [])
+
+  const stop = useCallback(async () => {
+    startedRef.current = false
+    closedRef.current = true
+    if (retryRef.current.timer) {
+      window.clearTimeout(retryRef.current.timer)
+      retryRef.current.timer = 0
+    }
+    retryRef.current.attempts = 0
+    teardown()
     setStatus('idle')
     setMode(null)
     if (session) {
       await api(session, '/api/stream/stop', { method: 'POST' }).catch(() => undefined)
     }
-  }, [session])
+  }, [session, teardown])
 
   const openControl = useCallback((): Promise<void> => {
     return new Promise((resolve, reject) => {
@@ -130,7 +153,10 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
         }
       }
       socket.onclose = () => {
-        setStatus((prev) => (prev === 'live' ? 'error' : prev))
+        // A socket that a newer start has replaced must not start a reconnect.
+        if (controlRef.current !== socket) return
+        if (!closedRef.current) dropLinkRef.current()
+        else setStatus((prev) => (prev === 'live' ? 'error' : prev))
       }
     })
   }, [session])
@@ -159,12 +185,17 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
 
     let connected = false
     pc.onconnectionstatechange = () => {
+      if (pcRef.current !== pc) return
       if (pc.connectionState === 'connected') {
         connected = true
+        retryRef.current.attempts = 0
         setStatus('live')
         setMode('webrtc')
       }
-      if (pc.connectionState === 'failed') setStatus((prev) => (prev === 'live' ? 'error' : prev))
+      if (pc.connectionState === 'failed') {
+        if (!closedRef.current) dropLinkRef.current()
+        else setStatus((prev) => (prev === 'live' ? 'error' : prev))
+      }
     }
 
     const offer = await pc.createOffer()
@@ -242,6 +273,7 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
                 /* wait for the next keyframe */
               }
             }
+            retryRef.current.attempts = 0
             setStatus('live')
             setMode('compat')
           }
@@ -284,6 +316,7 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     if (!session) return
     if (startedRef.current) return
     startedRef.current = true
+    closedRef.current = false
     setStatus('connecting')
     setError(null)
     try {
@@ -342,6 +375,31 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     }, 1000)
   }, [openControl, session, startCompat, startWebRtc])
 
+  const reconnect = useCallback(() => {
+    if (closedRef.current) return
+    const retry = retryRef.current
+    if (retry.timer) return
+    if (retry.attempts >= 6) {
+      setStatus('offline')
+      return
+    }
+    retry.attempts += 1
+    const wait = Math.min(10000, 1000 * 2 ** (retry.attempts - 1))
+    setStatus('reconnecting')
+    retry.timer = window.setTimeout(() => {
+      retry.timer = 0
+      startedRef.current = false
+      teardown()
+      // The PC may still encode for the link that died. Clear it first, the way the Back button
+      // does, or the new peer connection gets an answer it cannot use.
+      void (async () => {
+        if (session) await api(session, '/api/stream/stop', { method: 'POST' }).catch(() => undefined)
+        await start()
+      })()
+    }, wait)
+  }, [session, start, teardown])
+  dropLinkRef.current = reconnect
+
   useEffect(() => {
     return () => {
       void stop()
@@ -379,6 +437,7 @@ export function useRemote(session: Session | null, options: RemoteOptions) {
     stop,
     input,
     connected: status === 'live',
+    attempts: retryRef.current.attempts,
   }
 }
 

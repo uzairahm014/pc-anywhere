@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { VirtualPad } from './VirtualPad'
+import { ClipboardSheet } from './ClipboardSheet'
 import { normalizePoint, useRemote, type RemoteOptions } from '../lib/remote'
 import { keepScreenOn } from '../lib/wakeLock'
 import type { Session } from '../lib/api'
@@ -29,12 +30,21 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
   const [held, setHeld] = useState<string[]>([])
   const [showStats, setShowStats] = useState(gaming)
   const [draft, setDraft] = useState('')
-  const [volumeNotice, setVolumeNotice] = useState(false)
+  const [clipOpen, setClipOpen] = useState(false)
 
   const stageRef = useRef<HTMLDivElement | null>(null)
   const videoRef = remote.videoRef
   const pointers = useRef(new Map<number, Point>())
-  const gesture = useRef({ moved: 0, longPress: 0 as number, last: { x: 0, y: 0 }, pinch: 0, tapAt: 0 })
+  const gesture = useRef({
+    moved: 0,
+    longPress: 0 as number,
+    last: { x: 0, y: 0 },
+    pinch: 0,
+    tapAt: 0,
+    twoAt: 0,
+    twoMoved: false,
+    lastTwoTap: 0,
+  })
   const textRef = useRef<HTMLInputElement | null>(null)
   const lastText = useRef('')
 
@@ -92,6 +102,8 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
       window.clearTimeout(gesture.current.longPress)
       const [a, b] = [...pointers.current.values()]
       gesture.current.pinch = Math.hypot(a.x - b.x, a.y - b.y)
+      gesture.current.twoAt = Date.now()
+      gesture.current.twoMoved = false
     }
   }
 
@@ -123,6 +135,8 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
       const moveX = centerX - gesture.current.last.x
       const moveY = centerY - gesture.current.last.y
       gesture.current.last = { x: centerX, y: centerY }
+      // Fingers that wander are a zoom or a scroll, never a tap.
+      if (Math.abs(delta) > 10 || Math.abs(moveX) + Math.abs(moveY) > 10) gesture.current.twoMoved = true
       if (Math.abs(delta) > 12) {
         setZoom((z) => Math.min(4, Math.max(1, z * (1 + delta / 400))))
         return
@@ -135,8 +149,27 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
   const onPointerUp = (event: React.PointerEvent) => {
     window.clearTimeout(gesture.current.longPress)
     const wasSingle = pointers.current.size === 1
+    const wasTwo = pointers.current.size > 1 || gesture.current.twoAt !== 0
     pointers.current.delete(event.pointerId)
-    if (!wasSingle) return
+
+    // Two fingers that touch and lift twice, without moving, are a right click.
+    if (pointers.current.size === 0 && gesture.current.twoAt) {
+      const now = Date.now()
+      const quick = now - gesture.current.twoAt < 280 && !gesture.current.twoMoved
+      gesture.current.twoAt = 0
+      if (quick) {
+        if (now - gesture.current.lastTwoTap < 450) {
+          remote.input.button('right', 'click')
+          gesture.current.lastTwoTap = 0
+        } else {
+          gesture.current.lastTwoTap = now
+        }
+      }
+      return
+    }
+
+    // The second finger of a pair must not count as a one-finger tap.
+    if (!wasSingle || wasTwo) return
     if (gesture.current.moved < 8) {
       const now = Date.now()
       if (now - gesture.current.tapAt < 280) {
@@ -196,20 +229,15 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
     }
   }
 
-  const copyFromPc = async () => {
-    remote.input.clipboardGet()
-    window.setTimeout(async () => {
-      try {
-        await navigator.clipboard.writeText(remote.clipboard)
-        setVolumeNotice(true)
-        window.setTimeout(() => setVolumeNotice(false), 1200)
-      } catch {
-        /* Safari can refuse outside a gesture */
-      }
-    }, 400)
-  }
-
-  const statusTone = remote.status === 'live' ? 'ok' : remote.status === 'error' ? 'bad' : 'warn'
+  const statusTone = remote.status === 'live' ? 'ok' : remote.status === 'error' || remote.status === 'offline' ? 'bad' : 'warn'
+  const linkLabel =
+    remote.status === 'live'
+      ? 'Connected'
+      : remote.status === 'reconnecting'
+        ? 'Reconnecting…'
+        : remote.status === 'offline'
+          ? 'Offline'
+          : 'Connecting…'
 
   return (
     <div className="viewer" style={compact ? { paddingTop: 0 } : undefined}>
@@ -235,17 +263,21 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
           onPointerCancel={onPointerUp}
           onContextMenu={(e) => e.preventDefault()}
         />
-        {remote.status !== 'live' && (
+        {['connecting', 'error', 'offline'].includes(remote.status) && (
           <div className="connecting">
             <div>
               <div className="spinner" />
               <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                {remote.status === 'error' ? 'Could not start the stream' : 'Connecting to your PC'}
+                {remote.status === 'offline'
+                  ? 'The PC link is offline'
+                  : remote.status === 'error'
+                    ? 'Could not start the stream'
+                    : 'Connecting to your PC'}
               </div>
               <div className="tiny muted" style={{ maxWidth: 300, margin: '0 auto', lineHeight: 1.5 }}>
                 {remote.error ?? 'Requesting an NVIDIA encode session and opening the encrypted media channel.'}
               </div>
-              {remote.status === 'error' && (
+              {(remote.status === 'error' || remote.status === 'offline') && (
                 <div className="btn-row" style={{ justifyContent: 'center', marginTop: 16 }}>
                   <button className="btn" onClick={() => { void remote.stop(); void remote.start() }}>
                     Try again
@@ -278,6 +310,15 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
         <button className="icon-btn" onClick={() => void toggleFullscreen()} aria-label="Fullscreen">
           <Icon name="expand" />
         </button>
+      </div>
+
+      <div
+        className={`viewer-pill pill ${remote.status === 'live' ? 'ok' : remote.status === 'offline' ? 'bad' : 'warn'}`}
+        role="status"
+        aria-live="polite"
+      >
+        <span className={`dot ${remote.status === 'live' ? 'ok live' : remote.status === 'offline' ? 'bad' : 'warn'}`} />
+        {linkLabel}
       </div>
 
       {showStats && (
@@ -319,7 +360,7 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
         <button className="icon-btn" onClick={() => void pasteToPc()} aria-label="Paste">
           <Icon name="clipboard" />
         </button>
-        <button className="icon-btn" onClick={() => void copyFromPc()} aria-label="Copy">
+        <button className={`icon-btn ${clipOpen ? 'active' : ''}`} onClick={() => setClipOpen(true)} aria-label="Clipboard">
           <Icon name="copy" />
         </button>
         <button className="icon-btn" onClick={() => remote.input.combo(['Win', 'D'])} aria-label="Desktop">
@@ -336,13 +377,11 @@ export function Viewer({ session, options, gaming, onClose }: Props) {
         </button>
       </div>
 
-      {volumeNotice && (
-        <div className="glass" style={{ position: 'absolute', bottom: 90, left: '50%', transform: 'translateX(-50%)', padding: '8px 14px', fontSize: 12, zIndex: 8 }}>
-          Copied from PC
-        </div>
-      )}
-
       {padOpen && <VirtualPad input={remote.input} onClose={() => setPadOpen(false)} />}
+
+      {clipOpen && (
+        <ClipboardSheet input={remote.input} clipboard={remote.clipboard} onClose={() => setClipOpen(false)} />
+      )}
 
       {keyboardOpen && (
         <div className="keyboard-bar">
