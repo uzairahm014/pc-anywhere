@@ -51,9 +51,9 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
   <div class="card">
     <h2>Pair your iPhone</h2>
     <div class="qr">
-      <img id="qr" alt="Pairing QR code"/>
       <div class="code" id="code">------</div>
       <div class="sub" id="expiry">Create a code to begin</div>
+      <div class="sub">The QR code is in the Phone link card below.</div>
     </div>
     <div class="row">
       <button class="primary" id="newPair">New pairing code</button>
@@ -76,6 +76,21 @@ footer{color:var(--dim);font-size:12px;margin-top:22px;text-align:center}
     </div>
     <h2 style="margin-top:20px">Connection paths</h2>
     <div class="mono" id="urls"></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:18px" id="phone-card">
+  <h2>Phone link</h2>
+  <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+    <img id="phoneQr" alt="QR code for the phone link" style="width:210px;height:210px;border-radius:14px;background:#fff;padding:7px"/>
+    <div style="flex:1;min-width:230px">
+      <div class="sub">Address for the phone</div>
+      <div class="mono" id="phoneAddress" style="font-size:14px">Reading…</div>
+      <div class="sub" id="phoneReason" style="margin:8px 0 12px;line-height:1.6"></div>
+      <div class="sub">Pairing code</div>
+      <div class="code" id="phoneCode">------</div>
+      <div class="mono sub" id="phoneLink" style="margin-top:10px;word-break:break-all"></div>
+    </div>
   </div>
 </div>
 
@@ -160,12 +175,16 @@ async function refresh(){
     const phones=(dev.devices||[]).filter(x=>x.id!=='local').sort((a,b)=>b.lastSeen-a.lastSeen);
     $('phones').innerHTML=phones.map(x=>'<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1"><div>'+x.name+'</div><div class="sub">'+(x.platform||'phone')+' · last seen '+new Date(x.lastSeen).toLocaleString()+'</div></div><button data-block="'+x.id+'">Block</button></div>').join('')||'<div class="sub">No phones paired yet</div>';
     if(info.pairing&&info.pairing.active){
-      const q=await api('/api/pair/qr');
+      const link=await api('/api/pair/link');
       // The QR holds the link and the live code. A new code means a new picture.
-      if($('qr').getAttribute('src')!==q.dataUrl) $('qr').src=q.dataUrl;
-      $('code').textContent=q.code;
-      pairExpiresAt=q.expiresAt;
-      currentLink=q.link;
+      if($('phoneQr').getAttribute('src')!==link.dataUrl) $('phoneQr').src=link.dataUrl;
+      $('code').textContent=link.code;
+      $('phoneCode').textContent=link.code;
+      $('phoneAddress').textContent=(link.kind==='tailscale'?'Tailscale · ':link.kind==='lan'?'Home network · ':link.kind==='set'?'As you set it · ':'This PC only · ')+link.address;
+      $('phoneReason').textContent=link.reason;
+      $('phoneLink').textContent=link.link;
+      pairExpiresAt=link.expiresAt;
+      currentLink=link.link;
     } else if(!pairBusy){
       // No live code: make one, so the QR on screen always holds a code that works.
       pairBusy=true;

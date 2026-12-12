@@ -6,7 +6,7 @@ import { lanAddresses } from './network.js'
 export type CheckStatus = 'pass' | 'fail'
 
 export type SetupCheck = {
-  id: 'host' | 'port' | 'firewall' | 'lan'
+  id: 'host' | 'listen' | 'port' | 'firewall' | 'lan'
   label: string
   status: CheckStatus
   detail: string
@@ -26,6 +26,20 @@ function run(file: string, args: string[]): Promise<{ ok: boolean; out: string }
       resolve({ ok: !error, out: `${String(stdout ?? '')}${String(stderr ?? '')}`.replace(/\r/g, '').trim() })
     })
   })
+}
+
+/**
+ * The address Windows really listens on, read from netstat. A program can ask for 0.0.0.0 and still
+ * end up on 127.0.0.1, so the socket is the only honest answer.
+ */
+export async function listeningAddress(port: number): Promise<{ address: string; raw: string } | null> {
+  const result = await run('netstat', ['-ano', '-p', 'TCP'])
+  if (!result.ok) return null
+  for (const line of result.out.split('\n')) {
+    const match = /^\s*TCP\s+(\S+):(\d+)\s+\S+\s+LISTENING/i.exec(line)
+    if (match && Number(match[2]) === port) return { address: match[1], raw: line.trim() }
+  }
+  return null
 }
 
 /** Can this PC open a TCP connection to that address and port? */
@@ -72,7 +86,34 @@ export async function runChecks(cfg: Config, bindHost = '0.0.0.0'): Promise<Setu
     fix: local.ok ? undefined : { label: 'Start the host', command: 'PCAnywhere.exe', needsAdmin: false },
   })
 
-  // 2. The port is listening on every network card, not only on loopback.
+  // 2. What Windows really listens on. A closed socket, or one on loopback when the host asked for
+  // every card, is the reason a phone on the Wi-Fi cannot reach this PC.
+  const socket = await listeningAddress(cfg.httpPort)
+  const wanted = bindHost === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0'
+  const realAddress = socket?.address ?? null
+  const onEveryCard = realAddress !== null && realAddress !== '127.0.0.1' && realAddress !== '::1'
+  const listenOk = bindHost === '127.0.0.1' ? realAddress === '127.0.0.1' : onEveryCard
+  checks.push({
+    id: 'listen',
+    label: 'The address Windows listens on',
+    status: listenOk ? 'pass' : 'fail',
+    detail: !socket
+      ? `netstat shows no listener on TCP ${cfg.httpPort}.`
+      : bindHost === '127.0.0.1'
+        ? `netstat shows ${realAddress}:${cfg.httpPort}. This PC only, as set with --local-only.`
+        : onEveryCard
+          ? `netstat shows ${realAddress}:${cfg.httpPort}. Every network card is open.`
+          : `netstat shows ${realAddress}:${cfg.httpPort}, but the host asked for ${wanted}. Windows is keeping this PC to itself. This test machine does that. Check the phone link below on your phone.`,
+    fix: listenOk
+      ? undefined
+      : {
+          label: 'Run the host outside this sandbox, or start it on the PC itself',
+          command: `netstat -ano | findstr :${cfg.httpPort}`,
+          needsAdmin: false,
+        },
+  })
+
+  // 3. The port accepts a connection on this PC.
   const httpOpen = await tcpOpen('127.0.0.1', cfg.httpPort)
   const httpsOpen = await tcpOpen('127.0.0.1', cfg.httpsPort)
   const portOk = httpOpen && httpsOpen
@@ -86,13 +127,13 @@ export async function runChecks(cfg: Config, bindHost = '0.0.0.0'): Promise<Setu
     fix: portOk ? undefined : { label: 'Free the ports or start the host', command: `netstat -ano | findstr :${cfg.httpPort}`, needsAdmin: false },
   })
 
-  // 3. Windows Firewall has the inbound rule. The name and the ports must both match.
+  // 4. Windows Firewall has the inbound rule. The name and the ports must both match.
   const rule = await run('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=PC ANYWHERE`])
   const text = rule.out
   const enabled = /Enabled:\s*Yes/i.test(text)
   const inbound = /Direction:\s*In/i.test(text)
   const ports = /LocalPort:\s*([0-9,\-\s]+)/i.exec(text)?.[1]?.replace(/\s/g, '') ?? ''
-  const wanted = `${cfg.httpPort},${cfg.httpsPort}`
+  const wantedPorts = `${cfg.httpPort},${cfg.httpsPort}`
   const firewallOk = rule.ok && enabled && inbound && ports.split(',').includes(String(cfg.httpPort)) && ports.split(',').includes(String(cfg.httpsPort))
   checks.push({
     id: 'firewall',
@@ -101,7 +142,7 @@ export async function runChecks(cfg: Config, bindHost = '0.0.0.0'): Promise<Setu
     detail: firewallOk
       ? `The rule "PC ANYWHERE" is on, inbound, and allows TCP ${ports}.`
       : rule.ok
-        ? `The rule "PC ANYWHERE" exists but does not allow TCP ${wanted} inbound and on. It reads: ${text.replace(/\n/g, ' ').slice(0, 180)}`
+        ? `The rule "PC ANYWHERE" exists but does not allow TCP ${wantedPorts} inbound and on. It reads: ${text.replace(/\n/g, ' ').slice(0, 180)}`
         : `There is no inbound rule named "PC ANYWHERE". Windows Firewall cannot show one, so the phone may be refused.`,
     fix: firewallOk
       ? undefined
@@ -112,7 +153,7 @@ export async function runChecks(cfg: Config, bindHost = '0.0.0.0'): Promise<Setu
         },
   })
 
-  // 4. A second network card address answers, which is the one the phone uses on the home network.
+  // 5. A second network card address answers, which is the one the phone uses on the home network.
   // A home network address (192.168, 10, 172.16-31) is the one to try first. Tailscale's 100.x
   // address has its own path, and 169.254 means the card has no address yet.
   const lan = lanAddresses().find((address) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address))

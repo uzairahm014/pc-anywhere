@@ -24,7 +24,7 @@ import { snapshot } from './system.js'
 import { captureScreen, type ScreenShot } from './screen.js'
 import { emptyRecycleBin, fetchToPc, pcDevices, pcFacts, printFile, searchFiles, setBrightness, speak, topProcesses, writeNote, zipFolder } from './pc.js'
 import { clamp, id, now } from './util.js'
-import { enableTailscaleServe, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
+import { enableTailscaleServe, lanAddresses, reachableAddresses, tailscaleServeEnabled, tailscaleStatus, type TailscaleState } from './network.js'
 import { setStartup, startupState } from './startup.js'
 import { addFirewallRule, runChecks } from './checks.js'
 
@@ -481,6 +481,38 @@ export class Host {
       const urls = await this.addresses()
       const primary = this.cfg.tls.publicUrl ?? urls[0]?.url ?? `https://127.0.0.1:${this.cfg.httpsPort}`
       json(res, 200, { ...pairing, link: pairLink(this.cfg.viewerUrl, primary, pairing.code) })
+      return
+    }
+    if (url.pathname === '/api/pair/link' && method === 'GET') {
+      // The one address to give the phone, and why it is that one. Tailscale first, because it
+      // works away from home. The home network is the fallback. This PC only is the last resort.
+      if (!this.auth.pairingActive()) this.auth.newPairingCode()
+      const pairing = this.auth.pairingInfo()
+      await this.refreshTailscale(false)
+      const ts = this.tailscale
+      const httpsPort = this.cfg.httpsPort
+      const lan = lanAddresses().find((address) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address)) ?? null
+      const tailscaleUp = Boolean(ts.running && (ts.dnsName || ts.ips.length > 0))
+      const setAddress = this.cfg.tls.publicUrl
+      const address = setAddress
+        ? setAddress
+        : tailscaleUp
+          ? ts.dnsName
+            ? `https://${ts.dnsName}:${httpsPort}`
+            : `https://${ts.ips[0]}:${httpsPort}`
+          : lan
+            ? `http://${lan}:${this.cfg.httpPort}`
+            : `http://127.0.0.1:${this.cfg.httpPort}`
+      const kind = setAddress ? 'set' : tailscaleUp ? 'tailscale' : lan ? 'lan' : 'loopback'
+      const reason = setAddress
+        ? 'You set this address by hand, so the host uses it and nothing else.'
+        : tailscaleUp
+          ? 'Tailscale is up, so this address works on any network, including mobile data.'
+          : lan
+            ? 'Tailscale is not up, so this address works only on the same Wi-Fi as this PC.'
+            : 'This PC has no network address, so only this PC can open the link.'
+      const link = pairLink(this.cfg.viewerUrl, address, pairing.code ?? '')
+      json(res, 200, { kind, reason, address, code: pairing.code, link, dataUrl: await qrDataUrl(link), expiresAt: pairing.expiresAt })
       return
     }
     if (url.pathname === '/api/pair/qr' && method === 'GET') {
