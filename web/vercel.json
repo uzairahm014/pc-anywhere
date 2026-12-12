@@ -4,6 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
+    { "source": "/welcome", "destination": "/welcome/index.html" },
     { "source": "/pair", "destination": "/index.html" },
     { "source": "/download", "destination": "/index.html" },
     { "source": "/setup", "destination": "/index.html" },

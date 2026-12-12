@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>PC ANYWHERE — your Windows PC on your iPhone</title>
+    <meta
+      name="description"
+      content="Use your own Windows 11 PC from an iPhone: desktop, games, files and apps. Free, self-hosted and one installer. Pair with a six-digit code in four steps."
+    />
+    <link rel="canonical" href="https://pcanywhere.vercel.app/welcome" />
+    <meta name="theme-color" content="#05070a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="PC ANYWHERE — your Windows PC on your iPhone" />
+    <meta
+      property="og:description"
+      content="Desktop, games, files and apps from your own Windows 11 PC to an iPhone. Free, self-hosted, one installer."
+    />
+    <meta property="og:url" content="https://pcanywhere.vercel.app/welcome" />
+    <meta property="og:image" content="https://pcanywhere.vercel.app/og.png" />
+    <style>
+      :root {
+        --bg: #05070a;
+        --card: rgba(255, 255, 255, 0.035);
+        --line: rgba(255, 255, 255, 0.09);
+        --text: #eef3f8;
+        --muted: #93a1b3;
+        --blue: #4da3ff;
+        --violet: #7b5cff;
+        --green: #3fb950;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(1000px 620px at 50% -12%, rgba(77, 163, 255, 0.16), transparent 70%),
+          radial-gradient(760px 520px at 100% 4%, rgba(123, 92, 255, 0.13), transparent 70%),
+          var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: calc(26px + env(safe-area-inset-top, 0px)) 18px calc(40px + env(safe-area-inset-bottom, 0px));
+      }
+      header.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }
+      header.brand img { width: 44px; height: 44px; border-radius: 12px; }
+      header.brand span { font-size: 13px; letter-spacing: 0.18em; font-weight: 700; color: var(--muted); }
+      h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -0.4px; }
+      h1 em { font-style: normal; background: linear-gradient(90deg, var(--blue), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      p.lead { color: var(--muted); font-size: 15px; margin: 0 0 26px; max-width: 56ch; }
+      ul.what { list-style: none; margin: 0 0 30px; padding: 0; display: grid; gap: 10px; }
+      ul.what li { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: 14.5px; }
+      ul.what li b { color: var(--blue); }
+      h2 { font-size: 14px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin: 34px 0 14px; }
+      .shots { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; align-items: start; }
+      .shots figure { margin: 0; }
+      .shots img { width: 100%; border-radius: 14px; border: 1px solid var(--line); display: block; background: #080b10; }
+      .shots figcaption { font-size: 11.5px; color: var(--muted); margin-top: 7px; line-height: 1.4; }
+      .download { display: block; text-align: center; text-decoration: none; color: #04101f; font-weight: 700; font-size: 16px; padding: 16px 18px; border-radius: 16px; background: linear-gradient(180deg, #6fb6ff, #3d8ff0); box-shadow: 0 14px 34px rgba(61, 143, 240, 0.32); }
+      .facts { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
+      .facts code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; word-break: break-all; color: #cdd8e5; }
+      ol.steps { margin: 0; padding-left: 20px; font-size: 14.5px; }
+      ol.steps li { margin-bottom: 9px; }
+      details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+      details summary { cursor: pointer; font-weight: 600; font-size: 14.5px; }
+      details p { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+      footer { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 14px; }
+      footer a { color: var(--muted); }
+      @media (max-width: 520px) {
+        .shots { grid-template-columns: 1fr; }
+        .shots img { max-height: 620px; object-fit: cover; object-position: top; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header class="brand">
+        <img src="/apple-touch-icon.png" alt="PC ANYWHERE icon" />
+        <span>PC ANYWHERE</span>
+      </header>
+
+      <h1>Your PC. <em>On your phone.</em></h1>
+      <p class="lead">A remote desktop for your own Windows 11 PC. Free, self-hosted and one file to install.</p>
+
+      <h2>What it does</h2>
+      <ul class="what">
+        <li><b>See the real desktop.</b> Your Windows screen on the iPhone, not a copy of one window.</li>
+        <li><b>Use it.</b> Mouse, keyboard, gamepad and the sound of the PC come back to the phone.</li>
+        <li><b>Move files.</b> Send photos to the PC and take files back, with the size and the speed on screen.</li>
+        <li><b>Open things.</b> Start apps, open a web link, run a terminal on the PC.</li>
+        <li><b>Pair once.</b> Six digits, one time. A phone can be blocked from the PC at any moment.</li>
+      </ul>
+
+      <h2>Three screens</h2>
+      <div class="shots">
+        <figure>
+          <img src="/welcome/shot-phone.png" alt="The Connect screen on an iPhone" />
+          <figcaption>Connect, and the line for the home screen.</figcaption>
+        </figure>
+        <figure>
+          <img src="/welcome/shot-files.png" alt="The file panel with a file saved from the phone" />
+          <figcaption>Files from the PC, both ways.</figcaption>
+        </figure>
+        <figure>
+          <img src="/welcome/shot-quality.png" alt="The quality panel with the live latency" />
+          <figcaption>Quality and latency, live.</figcaption>
+        </figure>
+      </div>
+
+      <h2>Install on Windows</h2>
+      <a class="download" href="https://github.com/uzairahm014/pc-anywhere/releases/latest/download/PCAnywhere-Setup-1.0.0.exe">
+        Download PCAnywhere-Setup-1.0.0.exe
+      </a>
+      <p class="facts">
+        Windows 11, per user, no administrator. 66.4 MB (69,648,384 bytes).<br />
+        SHA-256: <code>2a5dcc74d0d3002dd3d4a769032986bac0931a5c3a71211003023ed66d22b26f</code>
+      </p>
+
+      <h2>Pair in four steps</h2>
+      <ol class="steps">
+        <li>Run the installer on the Windows PC.</li>
+        <li>The panel opens at http://127.0.0.1:8788/ with a QR code and a six-digit code.</li>
+        <li>Scan the QR code with the iPhone Camera, or type the address and the code.</li>
+        <li>In Safari, Share, then Add to Home Screen. Open it from there.</li>
+      </ol>
+
+      <h2>Questions</h2>
+      <details>
+        <summary>Is it free?</summary>
+        <p>Yes. The host and the viewer are open source, and nothing is charged. You pay for nothing except your own PC and its power.</p>
+      </details>
+      <details>
+        <summary>Does it need Tailscale?</summary>
+        <p>No for your home Wi-Fi: the phone finds the PC there. Tailscale is free and lets the phone reach the PC from anywhere else, with no port opened on your router.</p>
+      </details>
+      <details>
+        <summary>What about Windows warnings?</summary>
+        <p>SmartScreen says the installer is not signed, because it has no paid certificate. Choose More info, then Run anyway. Some actions ask for a real Windows administrator prompt; the installer itself does not.</p>
+      </details>
+      <details>
+        <summary>Can two phones connect at once?</summary>
+        <p>You can pair more than one phone. One phone has the picture at a time, so two people do not fight over the mouse.</p>
+      </details>
+      <details>
+        <summary>What is the file size limit?</summary>
+        <p>50 MB for one file sent from the phone. Downloading to the phone has no fixed limit; the file goes as the network allows.</p>
+      </details>
+      <details>
+        <summary>Where are files saved?</summary>
+        <p>On the PC they land in Downloads and PC ANYWHERE. On the phone they go to the Safari downloads, in the Files app.</p>
+      </details>
+
+      <footer>
+        <a href="/">Open the viewer</a>
+        <a href="/download">Download</a>
+        <a href="/setup">Setup guide</a>
+        <a href="https://github.com/uzairahm014/pc-anywhere">Source</a>
+      </footer>
+    </main>
+  </body>
+</html>
