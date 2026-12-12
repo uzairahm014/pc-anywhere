@@ -42,6 +42,8 @@ export type HostOptions = {
   ffmpeg: string
   /** The host program on disk, which the start-at-login value must point at. */
   installPath: string
+  /** 0.0.0.0 for every network card, or 127.0.0.1 for this PC only. */
+  bindHost?: string
 }
 
 type Ctx = {
@@ -121,6 +123,8 @@ export class Host {
   private readonly tls: { key: string; cert: string } | null
   private readonly ffmpeg: string
   private readonly installPath: string
+  /** The address both servers listen on. */
+  readonly bindHost: string
 
   private httpServer: http.Server | null = null
   private httpsServer: https.Server | null = null
@@ -165,6 +169,7 @@ export class Host {
     this.tls = opts.tls
     this.ffmpeg = opts.ffmpeg
     this.installPath = opts.installPath
+    this.bindHost = opts.bindHost === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0'
 
     this.stream.onVideoPacket = (packet) => {
       const payload = this.rewrite(packet, 'video')
@@ -263,9 +268,11 @@ export class Host {
     upgrade(this.httpServer)
     if (this.httpsServer) upgrade(this.httpsServer)
 
-    await new Promise<void>((resolve) => this.httpServer?.listen(this.cfg.httpPort, '0.0.0.0', () => resolve()))
+    // Every network card by default, so a phone on the same Wi-Fi can reach the PC. `--local-only`
+    // keeps both ports on this PC.
+    await new Promise<void>((resolve) => this.httpServer?.listen(this.cfg.httpPort, this.bindHost, () => resolve()))
     if (this.httpsServer) {
-      await new Promise<void>((resolve) => this.httpsServer?.listen(this.cfg.httpsPort, '0.0.0.0', () => resolve()))
+      await new Promise<void>((resolve) => this.httpsServer?.listen(this.cfg.httpsPort, this.bindHost, () => resolve()))
     }
     return { http: this.cfg.httpPort, https: this.tls ? this.cfg.httpsPort : 0 }
   }
@@ -749,7 +756,7 @@ export class Host {
       return
     }
     if (url.pathname === '/api/setup/check' && method === 'POST') {
-      const report = await runChecks(this.cfg)
+      const report = await runChecks(this.cfg, this.bindHost)
       this.auth.audit({ event: 'setup.check', deviceId: authed.id, detail: `${report.passed} of ${report.total} passed` })
       json(res, 200, report)
       return

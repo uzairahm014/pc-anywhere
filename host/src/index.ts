@@ -13,7 +13,7 @@ import { Logger } from './logger.js'
 import { dataDir, loadConfig, logPath, saveConfig, type Config } from './config.js'
 import { selfSigned, fromFiles, tailscaleCert, type TlsMaterial } from './certs.js'
 import { findFfmpeg } from './ffmpeg.js'
-import { reachableAddresses, tailscaleStatus } from './network.js'
+import { lanAddresses, reachableAddresses, tailscaleStatus } from './network.js'
 import { startTray } from './tray.js'
 import { Setup } from './setup.js'
 import { qrTerminal, pairLink } from './qr.js'
@@ -147,6 +147,8 @@ async function main(): Promise<void> {
     tls: { key: tls.key, cert: tls.cert },
     ffmpeg: ffmpeg ?? 'ffmpeg',
     installPath: exePath,
+    // Every network card by default. `--local-only` keeps both ports on this PC.
+    bindHost: flags.has('--local-only') ? '127.0.0.1' : '0.0.0.0',
   })
 
   const ports = await host.start()
@@ -164,6 +166,15 @@ async function main(): Promise<void> {
   const link = pairLink(cfg.viewerUrl, primary, pairing.code ?? '')
 
   console.log(`  State       \x1b[32monline\x1b[0m`)
+  console.log(
+    `  Bind        ${host.bindHost}${host.bindHost === '0.0.0.0' ? ' (every network card)' : ' (this PC only)'} · TCP ${ports.http}, ${ports.https || cfg.httpsPort}`,
+  )
+  if (host.bindHost === '0.0.0.0') {
+    for (const address of lanAddresses()) {
+      if (address.startsWith('169.254')) continue
+      console.log(`  Listen      http://${address}:${ports.http}/`)
+    }
+  }
   console.log(`  Panel       http://127.0.0.1:${ports.http}/`)
   console.log(`  HTTPS       ${primary}`)
   console.log(`  Pair code   \x1b[1m${pairing.code ?? '----'}\x1b[0m   (expires ${new Date(pairing.expiresAt).toLocaleTimeString()})`)

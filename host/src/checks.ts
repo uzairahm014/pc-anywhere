@@ -59,7 +59,7 @@ async function health(host: string, port: number, timeoutMs = 2500): Promise<{ o
 }
 
 /** Every check the first-run card shows. No value is assumed: each one is tried for real. */
-export async function runChecks(cfg: Config): Promise<SetupReport> {
+export async function runChecks(cfg: Config, bindHost = '0.0.0.0'): Promise<SetupReport> {
   const checks: SetupCheck[] = []
 
   // 1. The host answers on its own loopback address.
@@ -124,6 +124,14 @@ export async function runChecks(cfg: Config): Promise<SetupReport> {
       detail: 'This PC has no local network address. Connect it to Wi-Fi or a cable.',
       fix: { label: 'Connect the PC to the network', command: 'ipconfig', needsAdmin: false },
     })
+  } else if (bindHost === '127.0.0.1') {
+    checks.push({
+      id: 'lan',
+      label: 'The local network address answers',
+      status: 'fail',
+      detail: `The host is set to this PC only (--local-only), so http://${lan}:${cfg.httpPort}/ cannot answer. Start it without that switch to let a phone on the same Wi-Fi reach it.`,
+      fix: { label: 'Start the host without --local-only', command: 'PCAnywhere.exe', needsAdmin: false },
+    })
   } else {
     const remote = await health(lan, cfg.httpPort)
     checks.push({
@@ -132,7 +140,7 @@ export async function runChecks(cfg: Config): Promise<SetupReport> {
       status: remote.ok ? 'pass' : 'fail',
       detail: remote.ok
         ? `http://${lan}:${cfg.httpPort}/ answered from this PC (${remote.detail}). The phone on the same network can use that address.`
-        : `http://${lan}:${cfg.httpPort}/ gave no answer: ${remote.detail}. Either another network blocks the port, or the PC is not on the home network. Check from the phone with the same address.`,
+        : `http://${lan}:${cfg.httpPort}/ gave no answer: ${remote.detail}. Either another network blocks the port, or the PC is not on the home network. Check from the phone with the same address, and run netstat -ano | findstr ${cfg.httpPort} to see the address the host bound.`,
       fix: remote.ok
         ? undefined
         : { label: 'Allow the port in Windows Firewall, then try from the phone', command: firewallCommand(cfg), needsAdmin: true },
