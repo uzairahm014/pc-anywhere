@@ -5,7 +5,7 @@ import { AccessOff, isAccessOff } from './components/AccessOff'
 import { ShareScreen } from './components/ShareScreen'
 import { useHost } from './lib/useHost'
 import type { RemoteOptions } from './lib/remote'
-import { ConnectView } from './views/ConnectView'
+import { ConnectView, PairSheet } from './views/ConnectView'
 import { FilesView } from './views/FilesView'
 import { AppsView } from './views/AppsView'
 import { TerminalView } from './views/TerminalView'
@@ -37,6 +37,79 @@ const TITLES: Record<TabId, string> = {
   apps: 'Applications',
   terminal: 'Terminal',
   settings: 'Settings',
+}
+
+// Every tab has its own page, also before this phone is paired. Each page says what that
+// section does, and one tap goes straight to the pairing code.
+type LockedTabId = Exclude<TabId, 'connect'>
+
+const LOCKED: Record<LockedTabId, { icon: IconName; title: string; lead: string; points: string[] }> = {
+  desktop: {
+    icon: 'monitor',
+    title: 'Your desktop, full screen',
+    lead: 'This tab shows the real Windows 11 desktop of your PC and lets you use it from this phone.',
+    points: [
+      'Live picture with hardware H.264 encoding',
+      'Mouse, trackpad, keyboard and scrolling',
+      'Clipboard both ways, and PC sound',
+      'One, two or three displays',
+    ],
+  },
+  gaming: {
+    icon: 'gamepad',
+    title: 'Games at low delay',
+    lead: 'The whole desktop streams, so every game works: Steam, Epic, EA, Xbox and emulators.',
+    points: [
+      '60 to 120 frames each second',
+      'A Bluetooth controller that Safari reports',
+      'Console and capture card targets',
+      'Bitrate that steps down when the link drops packets',
+    ],
+  },
+  files: {
+    icon: 'folder',
+    title: 'Files on the PC',
+    lead: 'Browse the drives of the PC, move files both ways, and tidy folders from this phone.',
+    points: [
+      'Upload photos and files with a live progress bar',
+      'Download any file to this phone',
+      'Rename, make a folder, delete with a confirm',
+      'Tap a ZIP file to extract it',
+    ],
+  },
+  apps: {
+    icon: 'grid',
+    title: 'Applications',
+    lead: 'See what is installed and what is running, then start or close it from here.',
+    points: [
+      'The installed list from the Windows registry',
+      'Running windows with memory use and PID',
+      'Search and install with Windows Package Manager',
+      'Uninstall through the real Windows uninstaller',
+    ],
+  },
+  terminal: {
+    icon: 'terminal',
+    title: 'Terminal',
+    lead: 'Run PowerShell or Command Prompt on the PC as your own Windows user.',
+    points: [
+      'Command history with the arrow keys',
+      'One tap for top processes, services and disks',
+      'Stop a long command at any time',
+      'Administrator commands after a real UAC prompt on the PC',
+    ],
+  },
+  settings: {
+    icon: 'sliders',
+    title: 'Settings',
+    lead: 'Quality, remote access, paired phones, power and the activity log live here.',
+    points: [
+      'Frame rate, bitrate and display',
+      'The remote access on and off switch',
+      'Block a phone at any time',
+      'Lock, sleep, restart or shut down the PC',
+    ],
+  },
 }
 
 export default function App() {
@@ -86,7 +159,11 @@ function MainApp() {
   }
 
   const content = useMemo(() => {
-    if (!host.session) return <ConnectView host={host} onOpen={openViewer} onTab={setTab} />
+    // Before pairing, the other tabs still open their own page instead of the Connect page again.
+    if (!host.session) {
+      if (tab === 'connect') return <ConnectView host={host} onOpen={openViewer} onTab={setTab} />
+      return <LockedTab tab={tab} onTab={setTab} />
+    }
     // The host refuses every request while remote access is off, so each tab shows the same way back on
     // instead of a generic error or a stale status pill.
     if (isAccessOff(host) && tab !== 'connect' && tab !== 'settings') return <AccessOff host={host} />
@@ -165,6 +242,61 @@ function MainApp() {
           onClose={() => setViewer(null)}
         />
       )}
+    </div>
+  )
+}
+
+function LockedTab({ tab, onTab }: { tab: LockedTabId; onTab: (tab: TabId) => void }) {
+  const spec = LOCKED[tab]
+  const [pairOpen, setPairOpen] = useState(false)
+  return (
+    <div className="fade-up">
+      <div className="card hero">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+          <div className="row-icon" style={{ width: 44, height: 44 }}>
+            <Icon name={spec.icon} />
+          </div>
+          <div>
+            <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: -0.3 }}>{spec.title}</div>
+            <div className="tiny muted">Not paired with a PC yet</div>
+          </div>
+        </div>
+        <p className="muted" style={{ fontSize: 13.5, margin: '0 0 14px', lineHeight: 1.6 }}>{spec.lead}</p>
+        <div className="list">
+          {spec.points.map((point) => (
+            <div className="list-row" key={point} style={{ paddingTop: 10, paddingBottom: 10 }}>
+              <div className="row-icon" style={{ color: 'var(--accent)' }}>
+                <Icon name="check" />
+              </div>
+              <div className="grow">
+                <div className="title" style={{ fontSize: 13.5, fontWeight: 550 }}>{point}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <button className="btn primary block" style={{ marginTop: 14 }} onClick={() => setPairOpen(true)}>
+          <Icon name="phone" /> Pair this phone to use it
+        </button>
+        <div className="btn-row" style={{ marginTop: 8 }}>
+          <button className="btn ghost" style={{ flex: 1 }} onClick={() => onTab('connect')}>
+            <Icon name="bolt" /> Connect
+          </button>
+          <a className="btn ghost" href="/setup" style={{ flex: 1 }}>
+            <Icon name="info" /> Setup guide
+          </a>
+        </div>
+      </div>
+
+      <div className="card plain">
+        <h2>Before you start</h2>
+        <div className="muted tiny" style={{ lineHeight: 1.75 }}>
+          Pairing needs one thing from the PC: the 6-digit code that the PC ANYWHERE host shows on the PC screen.
+          Get the host on the PC, then type its address and the code here. The code ends after 5 minutes and works
+          one time.
+        </div>
+      </div>
+
+      <PairSheet open={pairOpen} onClose={() => setPairOpen(false)} />
     </div>
   )
 }
