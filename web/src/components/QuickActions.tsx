@@ -4,7 +4,7 @@ import { api, type Session } from '../lib/api'
 import { ACTION_GROUPS, ACTIONS, type PcAction } from '../lib/actions'
 
 /**
- * A hundred one-tap actions on the Connect screen: links for the big screen, Windows keys and the
+ * Two hundred one-tap actions on the Connect screen: links for the big screen, Windows keys and the
  * PC sound keys. The card starts closed so the picture stays near the top of the phone.
  */
 export function QuickActions({ session }: { session: Session }) {
@@ -70,7 +70,7 @@ export function QuickActions({ session }: { session: Session }) {
       </div>
       {!open && (
         <div className="tiny muted" style={{ lineHeight: 1.7 }}>
-          A hundred useful things for the PC: open a site on the big screen, press a Windows key, change the
+          Two hundred useful things for the PC: open a site on the big screen, press a Windows key, change the
           sound, press a single key. All of them act on the real PC.
         </div>
       )}
@@ -111,8 +111,9 @@ export function QuickActions({ session }: { session: Session }) {
             </div>
           ))}
           <div className="tiny muted" style={{ marginTop: 10 }}>
-            {shown.length} of {ACTIONS.length} actions. The keys go to the window that has focus on the PC.
-            Cut, Close tab, Close window and Lock the PC ask for a second tap.
+            {shown.length} of {ACTIONS.length} actions. The keys go to the window that has focus on the PC.{' '}
+            {ACTIONS.filter((action) => action.confirm).length} of them ask for a second tap, because they change
+            or close something.
           </div>
         </>
       )}
